@@ -1,41 +1,68 @@
 cmake_minimum_required(VERSION 3.19)
-project(love-rmlui-demo CXX)
+project(love-rmlui CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 
-# Paths to dependencies
-set(RMLUI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/deps/rmlui")
-set(LOVE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/deps/love")
+include(FetchContent)
+
+# --- Configuration ---
 set(LUA_ROOT "/Users/michal/.local/share/mise/installs/lua/5.1")
+set(OPENAL_ROOT "/opt/homebrew/opt/openal-soft")
+
+# Set these as CACHE variables so that dependencies can see them
+set(LUA_INCLUDE_DIR "${LUA_ROOT}/include" CACHE PATH "Path to Lua include directory")
+set(LUA_LIBRARY "${LUA_ROOT}/lib/liblua.a" CACHE FILEPATH "Path to Lua library")
+set(LUA_LIBRARIES "${LUA_ROOT}/lib/liblua.a" CACHE STRING "Lua libraries")
+set(OPENAL_INCLUDE_DIR "${OPENAL_ROOT}/include/AL" CACHE PATH "Path to OpenAL include directory")
+set(OPENAL_LIBRARY "${OPENAL_ROOT}/lib/libopenal.dylib" CACHE FILEPATH "Path to OpenAL library")
+
+# Build RmlUi as a static library
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
+
+# --- Dependencies ---
+
+# RmlUi
+FetchContent_Declare(
+    rmlui
+    GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
+    GIT_TAG master
+)
+
+# Love2D
+FetchContent_Declare(
+    love
+    GIT_REPOSITORY https://github.com/love2d/love.git
+    GIT_TAG main
+)
+
+# Download and populate
+FetchContent_MakeAvailable(rmlui love)
+
+# --- Main Target ---
+
+# The executable
+add_executable(love_rmlui 
+    src/main.cpp 
+    src/love.cpp 
+    src/rmlui.cpp 
+    "${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_GL3.cpp"
+)
 
 # Include directories
-include_directories(
-    "${RMLUI_ROOT}/Include"
-    "${LOVE_ROOT}/src"
+target_include_directories(love_rmlui PRIVATE 
+    "${rmlui_SOURCE_DIR}/Include"
+    "${rmlui_SOURCE_DIR}/Backends"
+    "${love_SOURCE_DIR}/src"
+    "${love_SOURCE_DIR}/src/libraries/glad"
     "${LUA_ROOT}/include"
-    "${RMLUI_ROOT}/Backends"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${rmlui_SOURCE_DIR}/Source"
     "/opt/homebrew/include"
 )
 
-# Executable
-add_executable(love_rmlui_demo 
-    src/main.cpp 
-    src/RmlUiBridge.cpp 
-    src/LuaRmlUi.cpp 
-    "${RMLUI_ROOT}/Backends/RmlUi_Renderer_GL3.cpp"
-)
-
 # Link libraries
-target_link_libraries(love_rmlui_demo
-    "${RMLUI_ROOT}/build/librmlui.dylib"
-    "${LOVE_ROOT}/build/libliblove.dylib"
-    "${LUA_ROOT}/lib/liblua.a"
-    "/opt/homebrew/lib/libSDL3.dylib"
+target_link_libraries(love_rmlui
+    rmlui
+    liblove
     "-framework OpenGL"
-)
-
-# Ensure dylibs are found at runtime
-set_target_properties(love_rmlui_demo PROPERTIES 
-    BUILD_WITH_INSTALL_RPATH TRUE
-    INSTALL_RPATH "${CMAKE_CURRENT_SOURCE_DIR}/deps/rmlui/build;${CMAKE_CURRENT_SOURCE_DIR}/deps/love/build"
 )

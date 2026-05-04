@@ -2,17 +2,23 @@
 
 #include <RmlUi/Core.h>
 #include "RmlUi_Renderer_GL3.h"
+extern "C" {
+    #include <lua.h>
+    #include <lualib.h>
+    #include <lauxlib.h>
+}
 #include <memory>
 #include <string>
 
-class RmlUiBridge : public Rml::SystemInterface {
+class RmlUi : public Rml::SystemInterface {
 public:
-    static RmlUiBridge& Get() {
-        static RmlUiBridge instance;
+    static RmlUi& Get() {
+        static RmlUi instance;
         return instance;
     }
 
     void Init(int width, int height, const std::string& assetsDir);
+    void Shutdown();
     void Update(float dt);
     void Render();
     void LoadDocument(const std::string& path);
@@ -25,9 +31,11 @@ public:
     RenderInterface_GL3* GetRenderer() { return renderer; }
 
 private:
-    RmlUiBridge() = default;
-    ~RmlUiBridge() = default;
+    RmlUi() = default;
+    ~RmlUi() = default;
 
     Rml::Context* context = nullptr;
     RenderInterface_GL3* renderer = nullptr;
 };
+
+void rmlui_register(lua_State *L);

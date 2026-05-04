@@ -1,9 +1,104 @@
-#include <lua.hpp>
-#include "RmlUiBridge.h"
+#include "rmlui.h"
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Element.h>
+#include <chrono>
 #include <iostream>
+
+void RmlUi::Init(int width, int height, const std::string& assetsDir) {
+    // Note: Full FileInterface is skipped for this minimal test.
+    // LÖVE has already loaded the OpenGL functions, so RmlGL3::Initialize should find them
+
+    std::cout << "Step 1: Initialize RmlUi GL3 (GL functions should already be loaded by LÖVE)..." << std::endl;
+    Rml::String init_message;
+    if (!RmlGL3::Initialize(&init_message)) {
+        std::cerr << "Failed to initialize GL: " << init_message << std::endl;
+        return;
+    }
+    std::cout << "GL initialized: " << init_message << std::endl;
+
+    std::cout << "Step 2: Create GL3 Renderer..." << std::endl;
+    std::cout << "  About to call new RenderInterface_GL3()..." << std::endl;
+    renderer = new RenderInterface_GL3();
+    std::cout << "  Renderer created, checking validity..." << std::endl;
+    if (renderer) {
+        bool valid = (bool)*renderer;
+        std::cout << "  Renderer valid: " << (valid ? "yes" : "no") << std::endl;
+    }
+    std::cout << "Step 2 complete." << std::endl;
+    Rml::SetRenderInterface(renderer);
+
+    std::cout << "Step 3: Set System Interface..." << std::endl;
+    Rml::SetSystemInterface(this);
+    std::cout << "System Interface set." << std::endl;
+
+    std::cout << "Step 4: Initialise RmlUi..." << std::endl;
+    Rml::Initialise();
+    std::cout << "RmlUi Initialise done." << std::endl;
+
+    std::cout << "Step 5: Create Context..." << std::endl;
+    context = Rml::CreateContext("main", Rml::Vector2i(width, height));
+    std::cout << "Context created." << std::endl;
+    
+    // Set the viewport for the renderer
+    if (renderer) {
+        renderer->SetViewport(width, height);
+    }
+    
+    std::cout << "RmlUi initialized with assets from: " << assetsDir << std::endl;
+}
+
+void RmlUi::Shutdown() {
+    if (context) {
+        context = nullptr;
+    }
+    if (renderer) {
+        delete renderer;
+        renderer = nullptr;
+    }
+    Rml::Shutdown();
+    std::cout << "RmlUi shutdown complete." << std::endl;
+}
+
+void RmlUi::LoadDocument(const std::string& path) {
+    if (context) {
+        Rml::ElementDocument* doc = context->LoadDocument(path.c_str());
+        if (doc) {
+            doc->Show();
+            std::cout << "Loaded document: " << path << std::endl;
+        } else {
+            std::cerr << "Failed to load document: " << path << std::endl;
+        }
+    }
+}
+
+void RmlUi::Update(float dt) {
+    if (context) {
+        context->Update();
+    }
+}
+
+void RmlUi::Render() {
+    if (context && renderer) {
+        renderer->BeginFrame();
+        context->Render();
+        renderer->EndFrame();
+    }
+}
+
+double RmlUi::GetElapsedTime() {
+    static auto start_time = std::chrono::high_resolution_clock::now();
+    auto now = std::chrono::high_resolution_clock::now();
+    std::chrono::duration<double> elapsed = now - start_time;
+    return elapsed.count();
+}
+
+void RmlUi::SetMouseCursor(const Rml::String& cursor_name) {
+    // In a full integration, we'd call love.mouse.set_cursor()
+    // For now, we just log it.
+    std::cout << "RmlUi requested cursor change to: " << cursor_name << std::endl;
+}
+
 
 // Global pointer to the current context (for simplicity)
 static Rml::Context* g_context = nullptr;
@@ -11,7 +106,7 @@ static Rml::Context* g_context = nullptr;
 // Helper to get the context
 static Rml::Context* get_context() {
     if (!g_context) {
-        g_context = RmlUiBridge::Get().GetContext();
+        g_context = RmlUi::Get().GetContext();
     }
     return g_context;
 }
@@ -21,21 +116,21 @@ static int l_rmlui_init(lua_State *L) {
     int width = (int)luaL_checknumber(L, 1);
     int height = (int)luaL_checknumber(L, 2);
     const char* assets = luaL_checkstring(L, 3);
-    RmlUiBridge::Get().Init(width, height, assets);
-    g_context = RmlUiBridge::Get().GetContext();
+    RmlUi::Get().Init(width, height, assets);
+    g_context = RmlUi::Get().GetContext();
     std::cout << "[Lua] RmlUi initialized with context" << std::endl;
     return 0;
 }
 
 // rmlui.update()
 static int l_rmlui_update(lua_State *L) {
-    RmlUiBridge::Get().Update(0.016f); // ~60fps
+    RmlUi::Get().Update(0.016f); // ~60fps
     return 0;
 }
 
 // rmlui.render()
 static int l_rmlui_render(lua_State *L) {
-    RmlUiBridge::Get().Render();
+    RmlUi::Get().Render();
     return 0;
 }
 
@@ -302,4 +397,14 @@ int luaopen_rmlui(lua_State *L) {
     std::cout << "[Lua] rmlui module registered" << std::endl;
     return 1;
 }
+}
+
+void rmlui_register(lua_State *L) {
+    lua_getglobal(L, "package");
+    lua_getfield(L, -1, "preload");
+    lua_pushcfunction(L, luaopen_rmlui);
+    lua_setfield(L, -2, "rmlui");
+    lua_pop(L, 2);
+
+    std::cout << "RmlUi registered." << std::endl;
 }
