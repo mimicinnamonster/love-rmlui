@@ -1,0 +1,13 @@
+<rml>
+<head>
+    <title>Hello RmlUi &amp; LÖVE</title>
+    <link type="text/rcss" href="style.rcss"/>
+</head>
+<body>
+    <div class="container">
+        <h1>Hello from RmlUi!</h1>
+        <p>This project is linked with LÖVE 2D and RmlUi.</p>
+        <button>Click Me</button>
+    </div>
+</body>
+</rml>

@@ -1,0 +1,34 @@
+# Build directories
+build/
+deps/*/build/
+deps/*/build-int/
+deps/*/install/
+
+# CMake
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.cmake
+
+# Compiled binaries
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test game
+test_game/*.lua
+!test_game/main.lua
