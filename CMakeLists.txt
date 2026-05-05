@@ -91,10 +91,18 @@ endif()
 
 target_link_libraries(love_rmlui rmlui liblove "-framework OpenGL")
 
-# --- Post-Build Steps ---
-add_custom_command(TARGET love_rmlui POST_BUILD
+# --- Asset Copying (tracked as a proper dependency so changes trigger copy) ---
+file(GLOB_RECURSE ASSET_FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/*)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
+add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/assets-stamp
+    DEPENDS ${ASSET_FILES}
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets
+    COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/assets-stamp
+    COMMENT "Copying assets to build directory"
 )
+add_custom_target(copy_assets DEPENDS ${CMAKE_BINARY_DIR}/assets-stamp)
+add_dependencies(love_rmlui copy_assets)
 
 if(APPLE AND CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_custom_command(TARGET love_rmlui POST_BUILD

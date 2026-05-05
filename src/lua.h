@@ -1,6 +1,6 @@
 // Lua 5.1 compatibility header for C++
-#ifndef LUA_HPP
-#define LUA_HPP
+#ifndef LUA_H
+#define LUA_H
 
 #ifdef __cplusplus
 extern "C" {
@@ -14,4 +14,4 @@ extern "C" {
 }
 #endif
 
-#endif // LUA_HPP
+#endif // LUA_H

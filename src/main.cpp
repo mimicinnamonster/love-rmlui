@@ -1,4 +1,4 @@
-#include <lua.hpp>
+#include <lua.h>
 #include <iostream>
 #include <cstring>
 
