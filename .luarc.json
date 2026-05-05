@@ -1,0 +1,28 @@
+{
+    "workspace": {
+        "library": [
+            "${3rd}/love2d/library"
+        ]
+    },
+    "runtime": {
+        "version": "Lua 5.1"
+    },
+    "diagnostics": {
+        "globals": [
+            "love",
+            "a",
+            "Animations_legacy_support",
+            "newAnimation",
+            "anim_mt",
+            "inside",
+            "List",
+            "exf"
+        ],
+        "disable": [
+            "lowercase-global",
+            "redundant-parameter",
+            "duplicate-set-field",
+            "undefined-field"
+        ]
+    }
+}
