@@ -1,0 +1,17 @@
+// Lua 5.1 compatibility header for C++
+#ifndef LUA_HPP
+#define LUA_HPP
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#include "lua.h"
+#include "lualib.h"
+#include "lauxlib.h"
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // LUA_HPP

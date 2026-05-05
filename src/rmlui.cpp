@@ -144,8 +144,11 @@ static int l_rmlui_create_document(lua_State *L) {
     
     Rml::ElementDocument* doc = ctx->CreateDocument("body");
     if (doc) {
-        // Push the document pointer as light userdata
-        lua_pushlightuserdata(L, (void*)doc);
+        // Create full userdata
+        Rml::ElementDocument** ud = (Rml::ElementDocument**)lua_newuserdata(L, sizeof(Rml::ElementDocument*));
+        *ud = doc;
+        luaL_getmetatable(L, "RmlDocument");
+        lua_setmetatable(L, -2);
         return 1;
     }
     
@@ -164,7 +167,11 @@ static int l_rmlui_load_document(lua_State *L) {
     
     Rml::ElementDocument* doc = ctx->LoadDocument(path);
     if (doc) {
-        lua_pushlightuserdata(L, (void*)doc);
+        // Create full userdata
+        Rml::ElementDocument** ud = (Rml::ElementDocument**)lua_newuserdata(L, sizeof(Rml::ElementDocument*));
+        *ud = doc;
+        luaL_getmetatable(L, "RmlDocument");
+        lua_setmetatable(L, -2);
         return 1;
     }
     
@@ -174,7 +181,8 @@ static int l_rmlui_load_document(lua_State *L) {
 
 // document:show()
 static int l_document_show(lua_State *L) {
-    Rml::ElementDocument* doc = (Rml::ElementDocument*)lua_touserdata(L, 1);
+    Rml::ElementDocument** ud = (Rml::ElementDocument**)luaL_checkudata(L, 1, "RmlDocument");
+    Rml::ElementDocument* doc = *ud;
     if (doc) {
         doc->Show();
     }
@@ -183,7 +191,8 @@ static int l_document_show(lua_State *L) {
 
 // document:hide()
 static int l_document_hide(lua_State *L) {
-    Rml::ElementDocument* doc = (Rml::ElementDocument*)lua_touserdata(L, 1);
+    Rml::ElementDocument** ud = (Rml::ElementDocument**)luaL_checkudata(L, 1, "RmlDocument");
+    Rml::ElementDocument* doc = *ud;
     if (doc) {
         doc->Hide();
     }
@@ -192,7 +201,8 @@ static int l_document_hide(lua_State *L) {
 
 // document:createElement(tagName) - creates a new element like 'div', 'button', etc.
 static int l_document_create_element(lua_State *L) {
-    Rml::ElementDocument* doc = (Rml::ElementDocument*)lua_touserdata(L, 1);
+    Rml::ElementDocument** ud_doc = (Rml::ElementDocument**)luaL_checkudata(L, 1, "RmlDocument");
+    Rml::ElementDocument* doc = *ud_doc;
     const char* tag = luaL_checkstring(L, 2);
     
     if (!doc) {
@@ -203,11 +213,15 @@ static int l_document_create_element(lua_State *L) {
     Rml::ElementPtr elem = doc->CreateElement(tag);
     Rml::Element* elemPtr = elem.get();
     
-    // We need to release ownership so the element lives on
+    // Release ownership to RmlUi context
     elem.release();
     
     if (elemPtr) {
-        lua_pushlightuserdata(L, (void*)elemPtr);
+        // Create full userdata
+        Rml::Element** ud_elem = (Rml::Element**)lua_newuserdata(L, sizeof(Rml::Element*));
+        *ud_elem = elemPtr;
+        luaL_getmetatable(L, "RmlElement");
+        lua_setmetatable(L, -2);
         return 1;
     }
     
@@ -217,7 +231,8 @@ static int l_document_create_element(lua_State *L) {
 
 // document:createTextNode(text) - creates a text node
 static int l_document_create_text_node(lua_State *L) {
-    Rml::ElementDocument* doc = (Rml::ElementDocument*)lua_touserdata(L, 1);
+    Rml::ElementDocument** ud_doc = (Rml::ElementDocument**)luaL_checkudata(L, 1, "RmlDocument");
+    Rml::ElementDocument* doc = *ud_doc;
     const char* text = luaL_checkstring(L, 2);
     
     if (!doc) {
@@ -231,7 +246,11 @@ static int l_document_create_text_node(lua_State *L) {
     textNode.release();
     
     if (textNodePtr) {
-        lua_pushlightuserdata(L, (void*)textNodePtr);
+        // Create full userdata
+        Rml::Element** ud_elem = (Rml::Element**)lua_newuserdata(L, sizeof(Rml::Element*));
+        *ud_elem = textNodePtr;
+        luaL_getmetatable(L, "RmlElement");
+        lua_setmetatable(L, -2);
         return 1;
     }
     
@@ -241,8 +260,11 @@ static int l_document_create_text_node(lua_State *L) {
 
 // element:appendChild(childElement)
 static int l_element_append_child(lua_State *L) {
-    Rml::Element* parent = (Rml::Element*)lua_touserdata(L, 1);
-    Rml::Element* child = (Rml::Element*)lua_touserdata(L, 2);
+    Rml::Element** ud_parent = (Rml::Element**)luaL_checkudata(L, 1, "RmlElement");
+    Rml::Element** ud_child = (Rml::Element**)luaL_checkudata(L, 2, "RmlElement");
+    
+    Rml::Element* parent = *ud_parent;
+    Rml::Element* child = *ud_child;
     
     if (parent && child) {
         // Move the child into the parent
@@ -254,7 +276,8 @@ static int l_element_append_child(lua_State *L) {
 
 // element:setProperty(property, value) - e.g., "display", "inline-block"
 static int l_element_set_property(lua_State *L) {
-    Rml::Element* elem = (Rml::Element*)lua_touserdata(L, 1);
+    Rml::Element** ud = (Rml::Element**)luaL_checkudata(L, 1, "RmlElement");
+    Rml::Element* elem = *ud;
     const char* prop = luaL_checkstring(L, 2);
     const char* value = luaL_checkstring(L, 3);
     
@@ -266,7 +289,8 @@ static int l_element_set_property(lua_State *L) {
 
 // element:setAttribute(attr, value)
 static int l_element_set_attribute(lua_State *L) {
-    Rml::Element* elem = (Rml::Element*)lua_touserdata(L, 1);
+    Rml::Element** ud = (Rml::Element**)luaL_checkudata(L, 1, "RmlElement");
+    Rml::Element* elem = *ud;
     const char* attr = luaL_checkstring(L, 2);
     const char* value = luaL_checkstring(L, 3);
     
@@ -278,7 +302,8 @@ static int l_element_set_attribute(lua_State *L) {
 
 // element:setInnerRML(content)
 static int l_element_set_inner_rml(lua_State *L) {
-    Rml::Element* elem = (Rml::Element*)lua_touserdata(L, 1);
+    Rml::Element** ud = (Rml::Element**)luaL_checkudata(L, 1, "RmlElement");
+    Rml::Element* elem = *ud;
     const char* content = luaL_checkstring(L, 2);
     
     if (elem) {
@@ -289,12 +314,17 @@ static int l_element_set_inner_rml(lua_State *L) {
 
 // element:getFirstChild()
 static int l_element_get_first_child(lua_State *L) {
-    Rml::Element* elem = (Rml::Element*)lua_touserdata(L, 1);
+    Rml::Element** ud = (Rml::Element**)luaL_checkudata(L, 1, "RmlElement");
+    Rml::Element* elem = *ud;
     
     if (elem) {
         Rml::Element* first = elem->GetFirstChild();
         if (first) {
-            lua_pushlightuserdata(L, (void*)first);
+            // Create full userdata
+            Rml::Element** ud_first = (Rml::Element**)lua_newuserdata(L, sizeof(Rml::Element*));
+            *ud_first = first;
+            luaL_getmetatable(L, "RmlElement");
+            lua_setmetatable(L, -2);
             return 1;
         }
     }
@@ -351,17 +381,25 @@ int luaopen_rmlui(lua_State *L) {
     }
     
     // Create Document metatable
+    luaL_newmetatable(L, "RmlDocument");
     lua_newtable(L);
     for (int i = 0; document_methods[i].name != NULL; ++i) {
         lua_pushcfunction(L, document_methods[i].func);
         lua_setfield(L, -2, document_methods[i].name);
     }
+    // Add element methods to document too (inheritance)
+    for (int i = 0; element_methods[i].name != NULL; ++i) {
+        lua_pushcfunction(L, element_methods[i].func);
+        lua_setfield(L, -2, element_methods[i].name);
+    }
     lua_pushstring(L, "__index");
     lua_pushvalue(L, -2);
-    lua_settable(L, -4); // document_mt.__index = document_mt
-    lua_setmetatable(L, -2);
-    
+    lua_settable(L, -3);
+    lua_setfield(L, -2, "__index");
+    lua_pop(L, 1);
+
     // Create Element metatable
+    luaL_newmetatable(L, "RmlElement");
     lua_newtable(L);
     for (int i = 0; element_methods[i].name != NULL; ++i) {
         lua_pushcfunction(L, element_methods[i].func);
@@ -369,29 +407,9 @@ int luaopen_rmlui(lua_State *L) {
     }
     lua_pushstring(L, "__index");
     lua_pushvalue(L, -2);
-    lua_settable(L, -4); // element_mt.__index = element_mt
-    
-    // Store Element metatable in registry for later use
-    lua_pushlightuserdata(L, (void*)0x524D4C55); // "RMLU" magic
-    lua_pushvalue(L, -2);
-    lua_settable(L, LUA_REGISTRYINDEX);
-    
-    // Set Document metatable
-    lua_newtable(L);
-    for (int i = 0; document_methods[i].name != NULL; ++i) {
-        lua_pushcfunction(L, document_methods[i].func);
-        lua_setfield(L, -2, document_methods[i].name);
-    }
-    lua_pushstring(L, "__index");
-    lua_pushvalue(L, -2);
-    lua_settable(L, -4);
-    
-    // Store Document metatable in registry
-    lua_pushlightuserdata(L, (void*)0x524D4C44); // "RMLD" magic
-    lua_pushvalue(L, -2);
-    lua_settable(L, LUA_REGISTRYINDEX);
-    
-    lua_pop(L, 2); // Pop the metatables
+    lua_settable(L, -3);
+    lua_setfield(L, -2, "__index");
+    lua_pop(L, 1);
     
     lua_setglobal(L, "rmlui");
     std::cout << "[Lua] rmlui module registered" << std::endl;

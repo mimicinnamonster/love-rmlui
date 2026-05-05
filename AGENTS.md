@@ -1,0 +1,4 @@
+- YOU ARE NOT ALLOWED TO MAKE ANY CHANGES IN DEPS
+- This project uses Love ONLY as a library
+- This project is EXCLUSIVELY cpp and lua
+- This project MUST use opengl3 and sdl3
