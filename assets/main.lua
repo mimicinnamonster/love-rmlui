@@ -1,13 +1,11 @@
-function love.load()
-    print("LÖVE loaded successfully!")
-end
+-- LOVE + RmlUI Integration
+-- Loads the LOVE-Example-Browser for testing Love2D functionality
 
-function love.update(dt)
-end
+-- Add example-browser to Love2D's require search path so that
+-- require("list"), require("lexer"), require("animation"), etc.
+-- find the files in example-browser/
+local currentPath = love.filesystem.getRequirePath()
+love.filesystem.setRequirePath(currentPath .. ";example-browser/?.lua;example-browser/?/init.lua")
 
-function love.draw()
-    love.graphics.setColor(1, 0, 0)
-    love.graphics.rectangle("fill", 100, 100, 200, 200)
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.print("Rendering a rectangle using Love on an external window!", 10, 10)
-end
+-- Load the Example Browser module (defines exf global and sets up love callbacks)
+require("example-browser.main")
