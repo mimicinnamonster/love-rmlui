@@ -1,13 +1,12 @@
 <rml>
 <head>
-    <title>Hello RmlUi &amp; LÖVE</title>
+    <title>RmlUi Panel</title>
     <link type="text/rcss" href="style.rcss"/>
 </head>
 <body>
-    <div class="container">
-        <h1>Hello from RmlUi!</h1>
-        <p>This project is linked with LÖVE 2D and RmlUi.</p>
-        <button>Click Me</button>
-    </div>
+    <h1>✨ ui</h1>
+    <p>overlay via RmlUi</p>
+    <button id="hello-btn">say hello</button>
+    <div class="status" id="status">click the button</div>
 </body>
 </rml>

@@ -84,6 +84,13 @@ target_include_directories(love_rmlui PRIVATE
     "/opt/homebrew/include"
 )
 
+# Tell RmlUi's GL3 backend to use LOVE's already-loaded GL function pointers
+# instead of loading its own glad2 via dlopen (which can conflict with SDL_GL_GetProcAddress)
+target_compile_definitions(love_rmlui PRIVATE
+    RMLUI_GL3_CUSTOM_LOADER="rmlui_gl3_loader.h"
+    RMLUI_NUM_MSAA_SAMPLES=0
+)
+
 # Force load Lua symbols to prevent them from being stripped by liblove's visibility settings
 if(APPLE)
     # target_link_options(love_rmlui PRIVATE "-Wl,-force_load,${lua_external_SOURCE_DIR}/src/liblua.a")

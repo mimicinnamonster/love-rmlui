@@ -1,18 +1,30 @@
 #include <lua.h>
 #include <iostream>
-#include <cstring>
+#include <signal.h>
+#include <execinfo.h>
+#include <unistd.h>
 
 #include "love.h"
 #include "rmlui.h"
 
+void crash_handler(int sig) {
+    void *array[32];
+    size_t size = backtrace(array, 32);
+    fprintf(stderr, "\nSignal %d:\n", sig);
+    backtrace_symbols_fd(array, size, STDERR_FILENO);
+    _exit(1);
+}
+
 int main(int argc, char **argv) {
+    signal(SIGSEGV, crash_handler);
+    signal(SIGABRT, crash_handler);
     std::cout << "Starting LÖVE + RmlUi Integration..." << std::endl;
 
     lua_State *L = luaL_newstate();
     luaL_openlibs(L);
 
     love_register(L);
-    // rmlui_register(L);
+    rmlui_register(L);
 
     love_run(L);
 
