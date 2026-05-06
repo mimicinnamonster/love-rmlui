@@ -1,10 +1,5 @@
 #include "rmlui.h"
 
-// Include LOVE's GL function pointers for VAO/program save/restore
-#include "glad.hpp"
-#include "gladfuncs.hpp"
-using namespace glad;
-
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Element.h>
@@ -132,31 +127,9 @@ void RmlUi::Update(float dt) {
 
 void RmlUi::Render() {
     if (context && renderer) {
-        // Save LOVE's GL state before RmlUi modifies it
-        GLint saved_vao = 0;
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &saved_vao);
-        GLint saved_program = 0;
-        glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program);
-        GLint saved_fbo = 0;
-        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &saved_fbo);
-        GLint saved_read_fbo = 0;
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved_read_fbo);
-        GLint saved_draw_fbo = 0;
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &saved_draw_fbo);
-        
-        // Flush any stale GL errors left by LOVE
-        while (glGetError() != GL_NO_ERROR) {}
-        
         renderer->BeginFrame();
         context->Render();
         renderer->EndFrame();
-        
-        // Restore LOVE's GL state
-        glBindVertexArray((GLuint)saved_vao);
-        glUseProgram((GLuint)saved_program);
-        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)saved_fbo);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)saved_read_fbo);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)saved_draw_fbo);
     }
 }
 
