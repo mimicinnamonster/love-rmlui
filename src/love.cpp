@@ -27,10 +27,7 @@ static int love_preload(lua_State *L, lua_CFunction f, const char *name) {
     return 0;
 }
 
-enum DoneAction { DONE_QUIT, DONE_RESTART };
-
 static love::Variant restartvalue;
-static int retval = 0;
 
 void love_register(lua_State *L) {
     love_preload(L, luaopen_love, "love");
@@ -204,9 +201,6 @@ static void install_input_wrappers(lua_State *L) {
 int love_run(lua_State *L) {
     std::cout << "LOVE Engine: Initializing SDL..." << std::endl;
 
-    std::cout << "Preloading love..." << std::endl;
-    love_preload(L, luaopen_love, "love");
-
     // Initialize global arg table
     std::cout << "Setting up arg table..." << std::endl;
     lua_newtable(L);
@@ -265,13 +259,12 @@ int love_run(lua_State *L) {
     lua_pushinteger(thread, 0xDEADBEEF);
     lua_gettable(thread, LUA_REGISTRYINDEX);
 
-    int nres;
     bool booted = false;
 
     std::cout << "Starting LOVE boot process..." << std::endl;
 
     while (true) {
-        int res = love::luax_resume(thread, 0, &nres);
+        int res = love::luax_resume(thread, 0, nullptr);
 
         if (res == LUA_YIELD) {
             if (!booted) {
@@ -299,7 +292,7 @@ int love_run(lua_State *L) {
                     
                     // Initialize RmlUi in its own context
                     SDL_GL_MakeCurrent(g_window, g_rmlui_gl_context);
-                    RmlUi::Get().Init(width, height, "./assets");
+                    RmlUi::Get().Init(width, height);
                     
                     int panel_w = width - 20;
                     int panel_h = 120;

@@ -41,7 +41,7 @@ public:
         return instance;
     }
 
-    void Init(int width, int height, const std::string& assetsDir);
+    void Init(int width, int height);
     void Shutdown();
     void Update(float dt);
     void Render();
@@ -52,17 +52,13 @@ public:
     bool OnMouseMove(int screen_x, int screen_y);
     bool OnMouseButtonDown(int screen_x, int screen_y, int button);
     bool OnMouseButtonUp(int screen_x, int screen_y, int button);
-    bool IsMouseOverInteractive();
-    bool WantsKeyboard();
+
 
     // SystemInterface overrides
     double GetElapsedTime() override;
     void SetMouseCursor(const Rml::String& cursor_name) override;
 
     Rml::Context* GetContext() { return context; }
-    RenderInterface_GL3* GetRenderer() { return renderer; }
-    int GetPanelOffsetX() { return panel_offset_x; }
-    int GetPanelOffsetY() { return panel_offset_y; }
 
 private:
     RmlUi() = default;
