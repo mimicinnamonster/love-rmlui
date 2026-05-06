@@ -21,15 +21,15 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
 set(LOVE_STATIC_LIB ON CACHE BOOL "Build Love as static library" FORCE)
 set(LOVE_LIB_NAME "liblove.a" CACHE STRING "The name of the lua library" FORCE)
 
-# --- Lua 5.1 Source Build ---
+# --- Lua 5.4 Source Build ---
 FetchContent_Declare(
     lua_external
-    URL https://www.lua.org/ftp/lua-5.1.5.tar.gz
+    URL https://www.lua.org/ftp/lua-5.4.7.tar.gz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
 FetchContent_MakeAvailable(lua_external)
 
-# Set Lua variables for find_package(Lua51) and LÖVE's build
+# Set Lua variables for LÖVE's build (LÖVE has Lua 5.2/5.4 compatibility code)
 set(LUA_INCLUDE_DIR "${lua_external_SOURCE_DIR}/src" CACHE PATH "Path to Lua include directory" FORCE)
 set(LUA_LIBRARY lua_external_lib CACHE FILEPATH "Path to Lua library" FORCE)
 set(LUA_LIBRARIES lua_external_lib CACHE STRING "Lua libraries" FORCE)
@@ -37,11 +37,11 @@ set(Lua51_FOUND TRUE CACHE BOOL "" FORCE)
 set(Lua51_INCLUDE_DIR "${lua_external_SOURCE_DIR}/src" CACHE PATH "" FORCE)
 set(Lua51_LIBRARIES lua_external_lib CACHE STRING "" FORCE)
 
-# Build Lua using the native Makefile, overriding CFLAGS to ensure debug symbols
+# Build Lua using the native Makefile
 add_custom_target(
     build_lua_liblua
-    COMMAND sh -c "make -C ${lua_external_SOURCE_DIR}/src CFLAGS='-O0 -g -Wall -fPIC -DLUA_USE_MACOSX' MYCFLAGS='-O0 -g -Wall -fPIC -DLUA_USE_MACOSX' liblua.a"
-    COMMENT "Building Lua 5.1 with debug symbols"
+    COMMAND sh -c "make -C ${lua_external_SOURCE_DIR}/src generic CC=clang 'CFLAGS=-O0 -g -Wall -fPIC -DLUA_USE_MACOSX'"
+    COMMENT "Building Lua 5.4 with debug symbols"
     VERBATIM
 )
 
@@ -52,18 +52,19 @@ set_target_properties(lua_external_lib PROPERTIES
 )
 add_dependencies(lua_external_lib build_lua_liblua)
 
-# Ensure LÖVE uses Lua 5.1 and NOT LuaJIT
 set(LOVE_JIT OFF CACHE BOOL "Use LuaJIT" FORCE)
 
-# Override Love2D's Lua search to use our source-built version
-set(LUA_INCLUDE_DIR "${lua_external_SOURCE_DIR}/src" CACHE PATH "Path to Lua include directory" FORCE)
-set(LUA_LIBRARY lua_external_lib CACHE FILEPATH "Path to Lua library" FORCE)
-set(LUA_LIBRARIES lua_external_lib CACHE STRING "Lua libraries" FORCE)
+set(RMLUI_LUA_BINDINGS ON CACHE BOOL "Build Lua bindings." FORCE)
 
 # --- Other Dependencies ---
 FetchContent_Declare(rmlui GIT_REPOSITORY https://github.com/mikke89/RmlUi.git GIT_TAG master)
 FetchContent_Declare(love GIT_REPOSITORY https://github.com/love2d/love.git GIT_TAG main)
 FetchContent_MakeAvailable(rmlui love)
+
+# LÖVE uses lua_cpcall (removed in 5.2). Inject a compat shim.
+if(TARGET love_event_root)
+    target_compile_options(love_event_root PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/src/lua51_compat.h)
+endif()
 
 # --- Main Target ---
 add_executable(love_rmlui 
@@ -93,7 +94,7 @@ if(APPLE)
     # target_link_options(love_rmlui PRIVATE "-Wl,-force_load,${lua_external_SOURCE_DIR}/src/liblua.a")
 endif()
 
-target_link_libraries(love_rmlui rmlui liblove "-framework OpenGL")
+target_link_libraries(love_rmlui rmlui rmlui_lua liblove "-framework OpenGL")
 
 # --- Asset Copying (tracked as a proper dependency so changes trigger copy) ---
 file(GLOB_RECURSE ASSET_FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/*)

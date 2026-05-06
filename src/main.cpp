@@ -5,7 +5,6 @@
 #include <unistd.h>
 
 #include "love.h"
-#include "rmlui.h"
 
 void crash_handler(int sig) {
     void *array[32];
@@ -24,7 +23,6 @@ int main(int argc, char **argv) {
     luaL_openlibs(L);
 
     love_register(L);
-    rmlui_register(L);
 
     love_run(L);
 

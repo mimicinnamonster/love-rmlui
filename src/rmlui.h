@@ -2,37 +2,16 @@
 
 #include <RmlUi/Core.h>
 #include "RmlUi_Renderer_GL3.h"
+
 extern "C" {
     #include <lua.h>
     #include <lualib.h>
     #include <lauxlib.h>
 }
+
 #include <memory>
 #include <string>
 #include <iostream>
-
-// Simple event listener for button clicks
-class RmlUiEventListener : public Rml::EventListener {
-public:
-    void ProcessEvent(Rml::Event& event) override {
-        if (event == Rml::EventId::Click) {
-            auto* target = event.GetTargetElement();
-            if (target) {
-                Rml::String id = target->GetId();
-                Rml::String text = target->GetAttribute<Rml::String>("text", "");
-                
-                // Update the status text element
-                auto* doc = target->GetOwnerDocument();
-                if (doc) {
-                    auto* status = doc->GetElementById("status");
-                    if (status) {
-                        status->SetInnerRML("👋 hello from RmlUi!");
-                    }
-                }
-            }
-        }
-    }
-};
 
 class RmlUi : public Rml::SystemInterface {
 public:
@@ -41,18 +20,11 @@ public:
         return instance;
     }
 
-    void Init(int width, int height);
+    void Init(int width, int height, lua_State* L);
     void Shutdown();
     void Update(float dt);
     void Render();
-    void LoadDocument(const std::string& path);
     void SetPanelViewport(int w, int h, int offset_x, int offset_y);
-
-    // Input helpers with coordinate adjustment
-    bool OnMouseMove(int screen_x, int screen_y);
-    bool OnMouseButtonDown(int screen_x, int screen_y, int button);
-    bool OnMouseButtonUp(int screen_x, int screen_y, int button);
-
 
     // SystemInterface overrides
     double GetElapsedTime() override;
@@ -64,8 +36,6 @@ private:
     RmlUi() = default;
     ~RmlUi() = default;
 
-    void screen_to_rml(int screen_x, int screen_y, int& rml_x, int& rml_y);
-
     Rml::Context* context = nullptr;
     RenderInterface_GL3* renderer = nullptr;
     int panel_offset_x = 0;
@@ -73,4 +43,5 @@ private:
     int screen_height = 600;
 };
 
-void rmlui_register(lua_State *L);
+// Register C utility functions into the Lua state (called from love_run).
+void rmlui_register_utils(lua_State* L);

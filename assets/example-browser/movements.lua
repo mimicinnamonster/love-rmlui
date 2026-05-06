@@ -15,7 +15,7 @@ function mega.movements.newMove(acceleration,deceleration,maximumspeed,x1,y1,x2,
 		--simply calling setPosition or setTarget will take care of this.
 		function t:setAngle()
 			if self.targetx == nil or self.targety == nil then return end
-			local angle = math.atan2((self.targety - self.y), (self.targetx - self.x))
+			local angle = math.atan((self.targety - self.y), (self.targetx - self.x))
 			self.cosangle = math.cos(angle)
 			self.sinangle = math.sin(angle)
 		end

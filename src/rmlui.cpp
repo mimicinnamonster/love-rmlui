@@ -2,14 +2,15 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
-#include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Input.h>
+#include <RmlUi/Lua/Lua.h>
+#include <RmlUi/Lua/LuaType.h>
 #include <chrono>
 #include <iostream>
 #include <unordered_map>
 
-void RmlUi::Init(int width, int height) {
-    screen_height = height;  // store for coordinate conversion
+void RmlUi::Init(int width, int height, lua_State* L) {
+    screen_height = height;
     Rml::String init_message;
     if (!RmlGL3::Initialize(&init_message)) {
         std::cerr << "Failed to initialize GL: " << init_message << std::endl;
@@ -22,15 +23,25 @@ void RmlUi::Init(int width, int height) {
     Rml::SetSystemInterface(this);
     Rml::Initialise();
     context = Rml::CreateContext("main", Rml::Vector2i(width, height));
+    
     // Load a font for RmlUi
     if (!Rml::LoadFontFace("/System/Library/Fonts/Supplemental/Arial.ttf")) {
         std::cout << "Warning: Could not load Arial font" << std::endl;
     }
     
-    // Set the viewport for the renderer
     if (renderer) {
         renderer->SetViewport(width, height);
     }
+    
+    // Initialize RmlUi's Lua bindings on the existing Lua state.
+    // This registers all RmlUi types (Context, Element, Document, Event, etc.)
+    // and creates the global `rmlui` table with library-level functions.
+    Rml::Lua::Initialise(L);
+    
+    // Push our C++-created context to Lua so scripts can use the full RmlUi API.
+    // The context is NOT owned by Lua (gc=false); C++ manages its lifetime.
+    Rml::Lua::LuaType<Rml::Context>::push(L, context, false);
+    lua_setglobal(L, "rmlui_context");
 }
 
 void RmlUi::SetPanelViewport(int w, int h, int offset_x, int offset_y) {
@@ -48,37 +59,6 @@ void RmlUi::SetPanelViewport(int w, int h, int offset_x, int offset_y) {
     }
 }
 
-void RmlUi::screen_to_rml(int screen_x, int screen_y, int& rml_x, int& rml_y) {
-    rml_x = screen_x - panel_offset_x;
-    rml_y = screen_y - panel_offset_y;
-}
-
-bool RmlUi::OnMouseMove(int screen_x, int screen_y) {
-    if (!context || !renderer) return false;
-    int x, y;
-    screen_to_rml(screen_x, screen_y, x, y);
-    context->ProcessMouseMove(x, y, 0);
-    return true;
-}
-
-bool RmlUi::OnMouseButtonDown(int screen_x, int screen_y, int button) {
-    if (!context || !renderer) return false;
-    int x, y;
-    screen_to_rml(screen_x, screen_y, x, y);
-    context->ProcessMouseMove(x, y, 0);
-    context->ProcessMouseButtonDown(button, 0);
-    return context->IsMouseInteracting();
-}
-
-bool RmlUi::OnMouseButtonUp(int screen_x, int screen_y, int button) {
-    if (!context || !renderer) return false;
-    int x, y;
-    screen_to_rml(screen_x, screen_y, x, y);
-    context->ProcessMouseMove(x, y, 0);
-    context->ProcessMouseButtonUp(button, 0);
-    return context->IsMouseInteracting();
-}
-
 void RmlUi::Shutdown() {
     if (context) {
         context = nullptr;
@@ -89,26 +69,6 @@ void RmlUi::Shutdown() {
     }
     Rml::Shutdown();
     std::cout << "RmlUi shutdown complete." << std::endl;
-}
-
-void RmlUi::LoadDocument(const std::string& path) {
-    if (context) {
-        Rml::ElementDocument* doc = context->LoadDocument(path.c_str());
-        if (doc) {
-            doc->Show();
-            
-            // Attach click event listener to the button
-            auto* btn = doc->GetElementById("hello-btn");
-            if (btn) {
-                btn->AddEventListener(Rml::EventId::Click, new RmlUiEventListener(), false);
-            }
-            
-            // Process the document tree to resolve fonts, layouts, etc.
-            context->Update();
-        } else {
-            std::cerr << "Failed to load document: " << path << std::endl;
-        }
-    }
 }
 
 void RmlUi::Update(float dt) {
@@ -138,6 +98,7 @@ void RmlUi::SetMouseCursor(const Rml::String& cursor_name) {
 
 
 // Convert LOVE key string to RmlUi key identifier
+// Exposed to Lua as love_key_to_rml().
 static Rml::Input::KeyIdentifier love_key_to_rml(const std::string& key) {
     static const std::unordered_map<std::string, Rml::Input::KeyIdentifier> key_map = {
         {"space", Rml::Input::KI_SPACE},
@@ -197,117 +158,17 @@ static Rml::Input::KeyIdentifier love_key_to_rml(const std::string& key) {
     return Rml::Input::KI_UNKNOWN;
 }
 
-// rmlui.mouseMoved(x, y) - forward mouse move to RmlUi (screen coordinates, auto-adjusted for panel)
-static int l_rmlui_mouse_moved(lua_State *L) {
-    int x = (int)luaL_checknumber(L, 1);
-    int y = (int)luaL_checknumber(L, 2);
-    RmlUi::Get().OnMouseMove(x, y);
-    return 0;
-}
-
-// rmlui.mousePressed(x, y, button) - forward mouse press to RmlUi
-// Returns true if RmlUi consumed the event (mouse is over interactive UI element)
-// LOVE button: 1=left, 2=right, 3=middle
-static int l_rmlui_mouse_pressed(lua_State *L) {
-    int x = (int)luaL_checknumber(L, 1);
-    int y = (int)luaL_checknumber(L, 2);
-    int button = (int)luaL_checknumber(L, 3);
-    int rml_button = button - 1;
-    bool consumed = RmlUi::Get().OnMouseButtonDown(x, y, rml_button);
-    lua_pushboolean(L, consumed);
+// Lua binding: love_key_to_rml(key_name) → key_identifier (integer)
+static int l_love_key_to_rml(lua_State* L) {
+    const char* key = luaL_checkstring(L, 1);
+    Rml::Input::KeyIdentifier k = love_key_to_rml(key);
+    lua_pushinteger(L, (int)k);
     return 1;
 }
 
-// rmlui.mouseReleased(x, y, button) - forward mouse release to RmlUi
-static int l_rmlui_mouse_released(lua_State *L) {
-    int x = (int)luaL_checknumber(L, 1);
-    int y = (int)luaL_checknumber(L, 2);
-    int button = (int)luaL_checknumber(L, 3);
-    int rml_button = button - 1;
-    RmlUi::Get().OnMouseButtonUp(x, y, rml_button);
-    return 0;
-}
-
-// rmlui.wheelMoved(x, y) - forward scroll wheel to RmlUi
-static int l_rmlui_wheel_moved(lua_State *L) {
-    int x = (int)luaL_checknumber(L, 1);
-    int y = (int)luaL_checknumber(L, 2);
-    Rml::Context* ctx = RmlUi::Get().GetContext();
-    if (ctx) {
-        ctx->ProcessMouseWheel(Rml::Vector2f((float)x, (float)y), 0);
-    }
-    return 0;
-}
-
-// rmlui.keyPressed(key, scancode) - forward key press to RmlUi
-static int l_rmlui_key_pressed(lua_State *L) {
-    const char* key = luaL_checkstring(L, 1);
-    Rml::Context* ctx = RmlUi::Get().GetContext();
-    if (ctx) {
-        Rml::Input::KeyIdentifier key_id = love_key_to_rml(key);
-        if (key_id != Rml::Input::KI_UNKNOWN) {
-            bool consumed = !ctx->ProcessKeyDown(key_id, 0);
-            lua_pushboolean(L, consumed);
-            return 1;
-        }
-    }
-    lua_pushboolean(L, false);
-    return 1;
-}
-
-// rmlui.keyReleased(key, scancode) - forward key release to RmlUi
-static int l_rmlui_key_released(lua_State *L) {
-    const char* key = luaL_checkstring(L, 1);
-    Rml::Context* ctx = RmlUi::Get().GetContext();
-    if (ctx) {
-        Rml::Input::KeyIdentifier key_id = love_key_to_rml(key);
-        if (key_id != Rml::Input::KI_UNKNOWN) {
-            ctx->ProcessKeyUp(key_id, 0);
-        }
-    }
-    return 0;
-}
-
-// rmlui.textInput(text) - forward text input to RmlUi
-static int l_rmlui_text_input(lua_State *L) {
-    const char* text = luaL_checkstring(L, 1);
-    Rml::Context* ctx = RmlUi::Get().GetContext();
-    if (ctx) {
-        ctx->ProcessTextInput(Rml::String(text));
-    }
-    return 0;
-}
-
-static const struct luaL_Reg rmlui_funcs[] = {
-    {"mouseMoved", l_rmlui_mouse_moved},
-    {"mousePressed", l_rmlui_mouse_pressed},
-    {"mouseReleased", l_rmlui_mouse_released},
-    {"wheelMoved", l_rmlui_wheel_moved},
-    {"keyPressed", l_rmlui_key_pressed},
-    {"keyReleased", l_rmlui_key_released},
-    {"textInput", l_rmlui_text_input},
-    {NULL, NULL}
-};
-
-extern "C" {
-int luaopen_rmlui(lua_State *L) {
-    // Create rmlui table with functions
-    lua_newtable(L);
-    for (int i = 0; rmlui_funcs[i].name != NULL; ++i) {
-        lua_pushcfunction(L, rmlui_funcs[i].func);
-        lua_setfield(L, -2, rmlui_funcs[i].name);
-    }
-    
-    lua_pushvalue(L, -1); // duplicate so we can return it after lua_setglobal pops
-    lua_setglobal(L, "rmlui");
-    return 1; // returns the rmlui table
-}
-}
-
-void rmlui_register(lua_State *L) {
-    lua_getglobal(L, "package");
-    lua_getfield(L, -1, "preload");
-    lua_pushcfunction(L, luaopen_rmlui);
-    lua_setfield(L, -2, "rmlui");
-    lua_pop(L, 2);
+// Register our C utility functions into the Lua state.
+// Called from love_run() after RmlUi init.
+void rmlui_register_utils(lua_State* L) {
+    lua_pushcfunction(L, l_love_key_to_rml);
+    lua_setglobal(L, "love_key_to_rml");
 }

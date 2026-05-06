@@ -36,7 +36,7 @@ function love.update(dt)
 		local targetX, targetY = love.mouse.getPosition()
 	  
 		--Basic maths and physics, calculates the angle so the code can calculate deltaX and deltaY later.
-		local angle = math.atan2((targetY - startY), (targetX - startX))
+		local angle = math.atan((targetY - startY), (targetX - startX))
 		
 		--Creates a new bullet and appends it to the table we created earlier.
 		newbullet={x=startX,y=startY,angle=angle}
