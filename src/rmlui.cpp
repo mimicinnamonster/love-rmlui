@@ -58,92 +58,92 @@ static int l_rmlui_with_love(lua_State *L) {
   std::cout << "Present hook installed (separate GL contexts)." << std::endl;
 
   std::string handler_hook_code = R"rml(
-        local _orig = {}
-        local h = love.handlers
-        if h then
-            for k, v in pairs(h) do _orig[k] = v end
+    local _orig = {}
+    local h = love.handlers
+    if h then
+        for k, v in pairs(h) do _orig[k] = v end
 
-            h.mousepressed = function(x, y, b, t, c)
-                local ok, err = pcall(function()
-                    local rx = math.floor(x - rmlui_panel_offset_x + 0.5)
-                    local ry = math.floor(y - rmlui_panel_offset_y + 0.5)
-                    rmlui:ProcessMouseMove(rx, ry, 0)
-                    rmlui:ProcessMouseButtonDown(b - 1, 0)
-                end)
-                if not ok then print("rmlui mousepressed error: " .. tostring(err)) end
-                if _orig.mousepressed then
-                    return _orig.mousepressed(x, y, b, t, c)
-                end
-            end
-            h.mousereleased = function(x, y, b, t, c)
-                local ok, err = pcall(function()
-                    local rx = math.floor(x - rmlui_panel_offset_x + 0.5)
-                    local ry = math.floor(y - rmlui_panel_offset_y + 0.5)
-                    rmlui:ProcessMouseMove(rx, ry, 0)
-                    rmlui:ProcessMouseButtonUp(b - 1, 0)
-                end)
-                if not ok then print("rmlui mousereleased error: " .. tostring(err)) end
-                if _orig.mousereleased then
-                    return _orig.mousereleased(x, y, b, t, c)
-                end
-            end
-            h.mousemoved = function(x, y, dx, dy, t)
-                local ok, err = pcall(function()
-                    local rx = math.floor(x - rmlui_panel_offset_x + 0.5)
-                    local ry = math.floor(y - rmlui_panel_offset_y + 0.5)
-                    rmlui:ProcessMouseMove(rx, ry, 0)
-                end)
-                if not ok then print("rmlui mousemoved error: " .. tostring(err)) end
-                if _orig.mousemoved then
-                    return _orig.mousemoved(x, y, dx, dy, t)
-                end
-            end
-            h.wheelmoved = function(x, y, px, py, dir)
-                local ok, err = pcall(function()
-                    rmlui:ProcessMouseWheel(y, 0)
-                end)
-                if not ok then print("rmlui wheelmoved error: " .. tostring(err)) end
-                if _orig.wheelmoved then
-                    return _orig.wheelmoved(x, y, px, py, dir)
-                end
-            end
-            h.keypressed = function(b, s, r)
-                local rmlui_handled = false
-                local ok, err = pcall(function()
-                    local kid = love_key_to_rml(b)
-                    if kid > 0 then
-                        rmlui_handled = not rmlui:ProcessKeyDown(kid, 0)
-                    end
-                end)
-                if not ok then print("rmlui keypressed error: " .. tostring(err)) end
-                if not rmlui_handled and _orig.keypressed then
-                    return _orig.keypressed(b, s, r)
-                end
-            end
-            h.keyreleased = function(b, s)
-                local rmlui_handled = false
-                local ok, err = pcall(function()
-                    local kid = love_key_to_rml(b)
-                    if kid > 0 then
-                        rmlui_handled = not rmlui:ProcessKeyUp(kid, 0)
-                    end
-                end)
-                if not ok then print("rmlui keyreleased error: " .. tostring(err)) end
-                if not rmlui_handled and _orig.keyreleased then
-                    return _orig.keyreleased(b, s)
-                end
-            end
-            h.textinput = function(t)
-                local ok, err = pcall(function()
-                    rmlui:ProcessTextInput(t)
-                end)
-                if not ok then print("rmlui textinput error: " .. tostring(err)) end
-                if _orig.textinput then
-                    return _orig.textinput(t)
-                end
+        h.mousepressed = function(x, y, b, t, c)
+            local ok, err = pcall(function()
+                local rx = math.floor(x + 0.5)
+                local ry = math.floor(y + 0.5)
+                rmlui:ProcessMouseMove(rx, ry, 0)
+                rmlui:ProcessMouseButtonDown(b - 1, 0)
+            end)
+            if not ok then print("rmlui mousepressed error: " .. tostring(err)) end
+            if _orig.mousepressed then
+                return _orig.mousepressed(x, y, b, t, c)
             end
         end
-    )rml";
+        h.mousereleased = function(x, y, b, t, c)
+            local ok, err = pcall(function()
+                local rx = math.floor(x + 0.5)
+                local ry = math.floor(y + 0.5)
+                rmlui:ProcessMouseMove(rx, ry, 0)
+                rmlui:ProcessMouseButtonUp(b - 1, 0)
+            end)
+            if not ok then print("rmlui mousereleased error: " .. tostring(err)) end
+            if _orig.mousereleased then
+                return _orig.mousereleased(x, y, b, t, c)
+            end
+        end
+        h.mousemoved = function(x, y, dx, dy, t)
+            local ok, err = pcall(function()
+                local rx = math.floor(x + 0.5)
+                local ry = math.floor(y + 0.5)
+                rmlui:ProcessMouseMove(rx, ry, 0)
+            end)
+            if not ok then print("rmlui mousemoved error: " .. tostring(err)) end
+            if _orig.mousemoved then
+                return _orig.mousemoved(x, y, dx, dy, t)
+            end
+        end
+        h.wheelmoved = function(x, y, px, py, dir)
+            local ok, err = pcall(function()
+                rmlui:ProcessMouseWheel(y, 0)
+            end)
+            if not ok then print("rmlui wheelmoved error: " .. tostring(err)) end
+            if _orig.wheelmoved then
+                return _orig.wheelmoved(x, y, px, py, dir)
+            end
+        end
+        h.keypressed = function(b, s, r)
+            local rmlui_handled = false
+            local ok, err = pcall(function()
+                local kid = love_key_to_rml(b)
+                if kid > 0 then
+                    rmlui_handled = not rmlui:ProcessKeyDown(kid, 0)
+                end
+            end)
+            if not ok then print("rmlui keypressed error: " .. tostring(err)) end
+            if not rmlui_handled and _orig.keypressed then
+                return _orig.keypressed(b, s, r)
+            end
+        end
+        h.keyreleased = function(b, s)
+            local rmlui_handled = false
+            local ok, err = pcall(function()
+                local kid = love_key_to_rml(b)
+                if kid > 0 then
+                    rmlui_handled = not rmlui:ProcessKeyUp(kid, 0)
+                end
+            end)
+            if not ok then print("rmlui keyreleased error: " .. tostring(err)) end
+            if not rmlui_handled and _orig.keyreleased then
+                return _orig.keyreleased(b, s)
+            end
+        end
+        h.textinput = function(t)
+            local ok, err = pcall(function()
+                rmlui:ProcessTextInput(t)
+            end)
+            if not ok then print("rmlui textinput error: " .. tostring(err)) end
+            if _orig.textinput then
+                return _orig.textinput(t)
+            end
+        end
+    end
+  )rml";
 
   luaL_loadstring(L, handler_hook_code.c_str());
   if (lua_pcall(L, 0, 0, 0) != 0) {
@@ -196,17 +196,7 @@ static int luaopen_rmlui(lua_State *L) {
       RmlUi::Get().Init(width, height, L);
 
       // Configure the panel viewport (bottom-right overlay area).
-      int panel_w = width - 20;
-      int panel_h = 120;
-      int panel_x = 10;
-      int panel_y = height - panel_h - 10;
-      RmlUi::Get().SetPanelViewport(panel_w, panel_h, panel_x, panel_y);
-
-      // Expose panel offset to Lua (used by input wrappers).
-      lua_pushinteger(L, panel_x);
-      lua_setglobal(L, "rmlui_panel_offset_x");
-      lua_pushinteger(L, panel_y);
-      lua_setglobal(L, "rmlui_panel_offset_y");
+      RmlUi::Get().SetPanelViewport(width, height, 0, 0);
 
       // Register WithLove on the Context methods table so rmlui:WithLove()
       // works. This runs after RmlUi::Init() has set up the "Context" global

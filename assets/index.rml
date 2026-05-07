@@ -4,9 +4,6 @@
     <link type="text/rcss" href="style.rcss"/>
 </head>
 <body>
-    <h1>✨ ui</h1>
-    <p>overlay via RmlUi</p>
     <button id="hello-btn">say hello</button>
-    <div class="status" id="status">click the button</div>
 </body>
 </rml>
