@@ -10,6 +10,7 @@
     "diagnostics": {
         "globals": [
             "love",
+            "rmlui",
             "a",
             "Animations_legacy_support",
             "newAnimation",
@@ -19,10 +20,7 @@
             "exf"
         ],
         "disable": [
-            // "lowercase-global",
-            // "redundant-parameter",
-            // "duplicate-set-field",
-            // "undefined-field"
+            "lowercase-global"
         ]
     }
 }

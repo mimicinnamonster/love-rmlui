@@ -2,25 +2,51 @@
 
 #include <SDL3/SDL.h>
 
-/// Initialize SDL subsystems (video, audio, events).
-/// Returns true on success, false on failure.
-bool sdl_init();
+// ---------------------------------------------------------------------------
+// Lazy window singleton.
+//
+// sdl_get_window() creates the window + both GL contexts on the first call,
+// returns the existing window on every subsequent call.  Pure SDL, no LOVE
+// or RmlUi dependencies.
+// ---------------------------------------------------------------------------
+SDL_Window *sdl_get_window(const char *title, int width, int height, Uint32 flags);
 
-/// Set up the SDL window and create a separate GL context for RmlUi.
-/// Stores the LOVE GL context (current at call time) and creates a new context
-/// on the same window for RmlUi's isolated GL state machine.
-void sdl_setup_window(SDL_Window *window);
+// Context accessors (valid after sdl_get_window() succeeds).
+SDL_GLContext sdl_get_love_context();
+SDL_GLContext sdl_get_rmlui_context();
+SDL_GLContext sdl_get_previous_context();
 
-/// Make the RmlUi GL context current on the shared window.
+// Context switching.
+void sdl_make_love_context_current();
 void sdl_make_rmlui_context_current();
 
-/// Make the LÖVE GL context current on the shared window.
-void sdl_make_love_context_current();
+/// Restore whatever GL context was current before the most recent
+/// sdl_make_rmlui_context_current() call.  Lets the RmlUi translation unit
+/// switch back without knowing about Love's context.
+void sdl_restore_previous_context();
 
-/// Render the RmlUi overlay:
-///   1. glFinish() — ensure all LOVE GPU commands are done
-///   2. SDL_GL_MakeCurrent → RmlUi's context
+/// Full-frame RmlUi overlay render:
+///   1. glFinish() — wait for LOVE GPU commands
+///   2. SDL_GL_MakeCurrent → RmlUi context
 ///   3. RmlUi::Update() + RmlUi::Render()
-///   4. glFinish() — ensure RmlUi's GPU commands are done
-///   5. SDL_GL_MakeCurrent → LOVE's context
+///   4. glFinish() — wait for RmlUi GPU commands
+///   5. SDL_GL_MakeCurrent → LOVE context
 void sdl_render_rmlui_frame();
+
+/// Initialize SDL subsystems (video, audio, events).
+bool sdl_init();
+
+/// Destroy window and both GL contexts.
+void sdl_destroy_window();
+
+// ---------------------------------------------------------------------------
+// Internal state (visible to love + rmlui translation units).
+// ---------------------------------------------------------------------------
+extern SDL_Window *g_window;
+extern SDL_GLContext g_love_gl_context;
+extern SDL_GLContext g_rmlui_gl_context;
+
+/// Saved by sdl_make_rmlui_context_current(), restored by
+/// sdl_restore_previous_context().  Visible so other TUs could peek if
+/// needed, but normal usage goes through the functions above.
+extern SDL_GLContext g_previous_gl_context;

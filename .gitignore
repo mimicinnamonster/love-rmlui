@@ -28,6 +28,9 @@ Makefile
 
 # OS
 .DS_Store
+
+# Workspace file (using .vscode/settings.json instead)
+love-rmlui.code-workspace
 Thumbs.db
 
 # Test game
