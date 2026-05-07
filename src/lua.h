@@ -1,17 +1,19 @@
-// Lua 5.1 compatibility header for C++
-#ifndef LUA_H
-#define LUA_H
+#pragma once
 
-#ifdef __cplusplus
 extern "C" {
-#endif
-
-#include "lua.h"
-#include "lualib.h"
-#include "lauxlib.h"
-
-#ifdef __cplusplus
+    #include <lua.h>
+    #include <lauxlib.h>
 }
-#endif
 
-#endif // LUA_H
+// Lua 5.4 compatibility: provides lua_cpcall (removed in Lua 5.2) for LÖVE.
+// Must wrap Lua includes in extern "C" so LÖVE's own extern "C" includes
+// don't get blocked by include guards with wrong linkage.
+// Must be static inline (not a declaration + lua.cpp) because this header is
+// force-included into LÖVE's compilation units via -include, and LÖVE's
+// static libraries are linked into libliblove.a.dylib before our lua.cpp
+// is ever compiled. Each TU gets its own copy at compile time.
+static inline int lua_cpcall(lua_State *L, lua_CFunction func, void *ud) {
+    lua_pushcfunction(L, func);
+    lua_pushlightuserdata(L, ud);
+    return lua_pcall(L, 1, 0, 0);
+}

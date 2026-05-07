@@ -9,9 +9,7 @@ extern "C" {
     #include <lauxlib.h>
 }
 
-#include <memory>
 #include <string>
-#include <iostream>
 
 class RmlUi : public Rml::SystemInterface {
 public:
@@ -21,7 +19,6 @@ public:
     }
 
     void Init(int width, int height, lua_State* L);
-    void Shutdown();
     void Update(float dt);
     void Render();
     void SetPanelViewport(int w, int h, int offset_x, int offset_y);
@@ -30,18 +27,19 @@ public:
     double GetElapsedTime() override;
     void SetMouseCursor(const Rml::String& cursor_name) override;
 
-    Rml::Context* GetContext() { return context; }
-
 private:
     RmlUi() = default;
     ~RmlUi() = default;
 
     Rml::Context* context = nullptr;
     RenderInterface_GL3* renderer = nullptr;
-    int panel_offset_x = 0;
-    int panel_offset_y = 0;
     int screen_height = 600;
 };
 
-// Register C utility functions into the Lua state (called from love_run).
+/// Register the "rmlui" module preloader (package.preload["rmlui"]).
+/// The full RmlUi initialisation (GL context + Lua API) happens lazily when
+/// love.window.setMode is called during the boot process.
+void rmlui_init(lua_State* L);
+
+/// Register C utility functions into the Lua state (e.g. love_key_to_rml).
 void rmlui_register_utils(lua_State* L);

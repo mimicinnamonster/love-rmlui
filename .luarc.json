@@ -5,7 +5,7 @@
         ]
     },
     "runtime": {
-        "version": "Lua 5.1"
+        "version": "Lua 5.4"
     },
     "diagnostics": {
         "globals": [
@@ -19,10 +19,10 @@
             "exf"
         ],
         "disable": [
-            "lowercase-global",
-            "redundant-parameter",
-            "duplicate-set-field",
-            "undefined-field"
+            // "lowercase-global",
+            // "redundant-parameter",
+            // "duplicate-set-field",
+            // "undefined-field"
         ]
     }
 }

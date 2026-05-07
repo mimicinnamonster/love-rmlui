@@ -1,10 +1,11 @@
-#include <lua.h>
 #include <iostream>
 #include <signal.h>
 #include <execinfo.h>
 #include <unistd.h>
 
 #include "love.h"
+#include "rmlui.h"
+#include "sdl.h"
 
 void crash_handler(int sig) {
     void *array[32];
@@ -19,12 +20,21 @@ int main(int argc, char **argv) {
     signal(SIGABRT, crash_handler);
     std::cout << "Starting LÖVE + RmlUi Integration..." << std::endl;
 
+    sdl_init();
+
     lua_State *L = luaL_newstate();
     luaL_openlibs(L);
 
-    love_register(L);
+    // Register preloaders for love and rmlui.
+    // They are lazily initialized when Lua calls require "love" / require "rmlui".
+    love_init(L);
+    rmlui_init(L);
 
-    love_run(L);
+    // Execute main.lua. It should require "love" and "rmlui" manually.
+    if (luaL_dofile(L, "assets/main.lua") != LUA_OK) {
+        std::cerr << "Error: " << lua_tostring(L, -1) << std::endl;
+        lua_pop(L, 1);
+    }
 
     std::cout << "Application exited." << std::endl;
     lua_close(L);

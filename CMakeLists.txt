@@ -63,13 +63,15 @@ FetchContent_MakeAvailable(rmlui love)
 
 # LÖVE uses lua_cpcall (removed in 5.2). Inject a compat shim.
 if(TARGET love_event_root)
-    target_compile_options(love_event_root PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/src/lua51_compat.h)
+    target_compile_options(love_event_root PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/src/lua.h)
 endif()
 
 # --- Main Target ---
 add_executable(love_rmlui 
     src/main.cpp 
+    src/lua.cpp 
     src/love.cpp 
+    src/sdl.cpp 
     src/rmlui.cpp 
     "${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_GL3.cpp"
 )
@@ -94,7 +96,7 @@ if(APPLE)
     # target_link_options(love_rmlui PRIVATE "-Wl,-force_load,${lua_external_SOURCE_DIR}/src/liblua.a")
 endif()
 
-target_link_libraries(love_rmlui rmlui rmlui_lua liblove "-framework OpenGL")
+target_link_libraries(love_rmlui rmlui rmlui_lua liblove lua_external_lib "-framework OpenGL")
 
 # --- Asset Copying (tracked as a proper dependency so changes trigger copy) ---
 file(GLOB_RECURSE ASSET_FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/*)
