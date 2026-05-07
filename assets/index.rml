@@ -4,6 +4,7 @@
     <link type="text/rcss" href="style.rcss"/>
 </head>
 <body>
-    <button id="hello-btn">say hello</button>
+    <button id="hello-btn">say hello (no passthrough)</button>
+    <button id="pass-btn">pass through</button>
 </body>
 </rml>

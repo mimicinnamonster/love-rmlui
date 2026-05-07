@@ -1,7 +1,8 @@
 body {
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: flex-end;
   font-family: Arial;
   font-size: 14px;
   padding: 0px;
@@ -15,16 +16,23 @@ button {
   background-color: rgba(255, 0, 0, 200);
   color: #ffffff;
   width: 10%;
-  height: 10%;
+  height: 30%;
   padding: 8px 20px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 13px;
   font-weight: bold;
   display: inline-block;
-  vertical-align: middle;
 }
 
 button:active {
   background-color: rgba(255, 0, 0, 255);
+}
+
+button#pass-btn {
+  background-color: rgba(0, 100, 255, 200);
+}
+
+button#pass-btn:active {
+  background-color: rgba(0, 100, 255, 255);
 }

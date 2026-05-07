@@ -10,17 +10,13 @@
 #define GL_SILENCE_DEPRECATION
 #include <OpenGL/gl3.h>
 
-// ---------------------------------------------------------------------------
 // Internal state (definitions for the extern globals in sdl.h)
-// ---------------------------------------------------------------------------
 SDL_Window *g_window = nullptr;
 SDL_GLContext g_love_gl_context = nullptr;
 SDL_GLContext g_rmlui_gl_context = nullptr;
 SDL_GLContext g_previous_gl_context = nullptr;
 
-// ---------------------------------------------------------------------------
 // SDL subsystem init
-// ---------------------------------------------------------------------------
 bool sdl_init() {
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_EVENTS)) {
     std::cerr << "SDL_Init Error: " << SDL_GetError() << std::endl;
@@ -29,9 +25,7 @@ bool sdl_init() {
   return true;
 }
 
-// ---------------------------------------------------------------------------
 // Lazy window singleton
-// ---------------------------------------------------------------------------
 SDL_Window *sdl_get_window(const char *title, int width, int height,
                            Uint32 flags) {
   static bool created = false;
@@ -87,16 +81,12 @@ SDL_Window *sdl_get_window(const char *title, int width, int height,
   return g_window;
 }
 
-// ---------------------------------------------------------------------------
 // Context accessors
-// ---------------------------------------------------------------------------
 SDL_GLContext sdl_get_love_context() { return g_love_gl_context; }
 SDL_GLContext sdl_get_rmlui_context() { return g_rmlui_gl_context; }
 SDL_GLContext sdl_get_previous_context() { return g_previous_gl_context; }
 
-// ---------------------------------------------------------------------------
 // Context switching
-// ---------------------------------------------------------------------------
 void sdl_make_love_context_current() {
   SDL_GL_MakeCurrent(g_window, g_love_gl_context);
 }
@@ -111,9 +101,7 @@ void sdl_restore_previous_context() {
   g_previous_gl_context = nullptr;
 }
 
-// ---------------------------------------------------------------------------
 // Cleanup
-// ---------------------------------------------------------------------------
 void sdl_destroy_window() {
   if (g_rmlui_gl_context) {
     SDL_GL_DestroyContext(g_rmlui_gl_context);
@@ -129,9 +117,7 @@ void sdl_destroy_window() {
   }
 }
 
-// ---------------------------------------------------------------------------
 // RmlUi overlay render
-// ---------------------------------------------------------------------------
 void sdl_render_rmlui_frame() {
   if (!g_window || !g_rmlui_gl_context)
     return;

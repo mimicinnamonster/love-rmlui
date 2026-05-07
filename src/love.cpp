@@ -22,9 +22,6 @@
 // Forward declaration for love:start() C function.
 static int l_love_run(lua_State *L);
 
-// ---------------------------------------------------------------------------
-// Wrapper preloader for require "love"
-// ---------------------------------------------------------------------------
 static int l_love_require(lua_State *L) {
   luaopen_love(L);
 
@@ -66,9 +63,6 @@ void love_init(lua_State *L) {
   std::cout << "LOVE preloader registered." << std::endl;
 }
 
-// ---------------------------------------------------------------------------
-// Adopt our SDL window into LOVE's window module
-// ---------------------------------------------------------------------------
 void love_adopt_window() {
   auto *wnd = static_cast<love::window::sdl::Window *>(
       love::Module::getInstance<love::window::Window>(love::Module::M_WINDOW));
@@ -99,9 +93,6 @@ void love_adopt_window() {
             << std::endl;
 }
 
-// ---------------------------------------------------------------------------
-// Init LOVE's OpenGL renderer on our context
-// ---------------------------------------------------------------------------
 void love_init_graphics(int width, int height) {
   sdl_make_love_context_current();
   auto *gfx = love::Module::getInstance<love::graphics::Graphics>(
@@ -116,10 +107,6 @@ void love_init_graphics(int width, int height) {
   gfx->setMode(nullptr, width, height, width, height, true, true, 0);
   std::cout << "LOVE graphics initialised on our context." << std::endl;
 }
-
-// ---------------------------------------------------------------------------
-// Lua-accessible wrappers (called from setMode wrapper in the require hook)
-// ---------------------------------------------------------------------------
 
 static int l_love_adopt_window(lua_State *L) {
   (void)L;
@@ -158,6 +145,11 @@ static int l_love_run(lua_State *L) {
   lua_rawseti(L, -2, 0);
   lua_pushstring(L, "./assets");
   lua_rawseti(L, -2, 1);
+  // Force OpenGL-only via command-line args — Metal crashes with our shared-GL-context setup
+  lua_pushstring(L, "--excluderenderers");
+  lua_rawseti(L, -2, 2);
+  lua_pushstring(L, "metal");
+  lua_rawseti(L, -2, 3);
   lua_setglobal(L, "arg");
 
   // ---- 2. cache "main" to prevent reload ----

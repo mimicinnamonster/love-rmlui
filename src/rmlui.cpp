@@ -58,32 +58,53 @@ static int l_rmlui_with_love(lua_State *L) {
   std::cout << "Present hook installed (separate GL contexts)." << std::endl;
 
   std::string handler_hook_code = R"rml(
+    rmlui_love = {}
+    if type(Event) == "table" then
+      local _stop = Event.StopPropagation
+      Event.StopPropagation = function(self)
+        rmlui_love.stopped = true
+        return _stop(self)
+      end
+      local _istop = Event.StopImmediatePropagation
+      Event.StopImmediatePropagation = function(self)
+        rmlui_love.stopped = true
+        return _istop(self)
+      end
+    end
     local _orig = {}
     local h = love.handlers
     if h then
         for k, v in pairs(h) do _orig[k] = v end
 
         h.mousepressed = function(x, y, b, t, c)
+            rmlui_love.stopped = false
+            local rx = math.floor(x + 0.5)
+            local ry = math.floor(y + 0.5)
+            print("mousepressed: " .. rx .. "," .. ry .. " stopped=" .. tostring(rmlui_love.stopped) .. " hover=" .. tostring(rmlui.hover_element and rmlui.hover_element.id))
             local ok, err = pcall(function()
-                local rx = math.floor(x + 0.5)
-                local ry = math.floor(y + 0.5)
                 rmlui:ProcessMouseMove(rx, ry, 0)
                 rmlui:ProcessMouseButtonDown(b - 1, 0)
             end)
             if not ok then print("rmlui mousepressed error: " .. tostring(err)) end
-            if _orig.mousepressed then
+            local blocked = rmlui_love.stopped
+            print("mousepressed result: stopped=" .. tostring(blocked) .. " -> " .. (blocked and "BLOCKED" or "Love"))
+            if not blocked and _orig.mousepressed then
                 return _orig.mousepressed(x, y, b, t, c)
             end
         end
         h.mousereleased = function(x, y, b, t, c)
+            rmlui_love.stopped = false
+            local rx = math.floor(x + 0.5)
+            local ry = math.floor(y + 0.5)
+            print("mousereleased: " .. rx .. "," .. ry)
             local ok, err = pcall(function()
-                local rx = math.floor(x + 0.5)
-                local ry = math.floor(y + 0.5)
                 rmlui:ProcessMouseMove(rx, ry, 0)
                 rmlui:ProcessMouseButtonUp(b - 1, 0)
             end)
             if not ok then print("rmlui mousereleased error: " .. tostring(err)) end
-            if _orig.mousereleased then
+            local blocked = rmlui_love.stopped
+            print("mousereleased result: stopped=" .. tostring(blocked) .. " -> " .. (blocked and "BLOCKED" or "Love"))
+            if not blocked and _orig.mousereleased then
                 return _orig.mousereleased(x, y, b, t, c)
             end
         end
@@ -99,11 +120,12 @@ static int l_rmlui_with_love(lua_State *L) {
             end
         end
         h.wheelmoved = function(x, y, px, py, dir)
+            local rmlui_consumed = false
             local ok, err = pcall(function()
-                rmlui:ProcessMouseWheel(y, 0)
+                rmlui_consumed = not rmlui:ProcessMouseWheel(y, 0)
             end)
             if not ok then print("rmlui wheelmoved error: " .. tostring(err)) end
-            if _orig.wheelmoved then
+            if not rmlui_consumed and _orig.wheelmoved then
                 return _orig.wheelmoved(x, y, px, py, dir)
             end
         end
@@ -134,11 +156,12 @@ static int l_rmlui_with_love(lua_State *L) {
             end
         end
         h.textinput = function(t)
+            local rmlui_consumed = false
             local ok, err = pcall(function()
-                rmlui:ProcessTextInput(t)
+                rmlui_consumed = not rmlui:ProcessTextInput(t)
             end)
             if not ok then print("rmlui textinput error: " .. tostring(err)) end
-            if _orig.textinput then
+            if not rmlui_consumed and _orig.textinput then
                 return _orig.textinput(t)
             end
         end
