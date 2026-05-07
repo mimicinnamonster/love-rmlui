@@ -37,13 +37,16 @@ set(Lua51_FOUND TRUE CACHE BOOL "" FORCE)
 set(Lua51_INCLUDE_DIR "${lua_external_SOURCE_DIR}/src" CACHE PATH "" FORCE)
 set(Lua51_LIBRARIES lua_external_lib CACHE STRING "" FORCE)
 
-# Build Lua using the native Makefile
-add_custom_target(
-    build_lua_liblua
-    COMMAND sh -c "make -C ${lua_external_SOURCE_DIR}/src generic CC=clang 'CFLAGS=-O0 -g -Wall -fPIC -DLUA_USE_MACOSX'"
+# Build Lua using the native Makefile (dependency-tracked: only runs when sources change)
+file(GLOB LUA_SOURCES ${lua_external_SOURCE_DIR}/src/*.c)
+add_custom_command(
+    OUTPUT ${lua_external_SOURCE_DIR}/src/liblua.a
+    DEPENDS ${LUA_SOURCES}
+    COMMAND make -C ${lua_external_SOURCE_DIR}/src generic CC=clang 'CFLAGS=-O0 -g -Wall -fPIC -DLUA_USE_MACOSX'
     COMMENT "Building Lua 5.4 with debug symbols"
     VERBATIM
 )
+add_custom_target(build_lua_liblua DEPENDS ${lua_external_SOURCE_DIR}/src/liblua.a)
 
 add_library(lua_external_lib STATIC IMPORTED)
 set_target_properties(lua_external_lib PROPERTIES
@@ -98,8 +101,8 @@ endif()
 
 target_link_libraries(love_rmlui rmlui rmlui_lua liblove lua_external_lib "-framework OpenGL")
 
-# --- Asset Copying (tracked as a proper dependency so changes trigger copy) ---
-file(GLOB_RECURSE ASSET_FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/*)
+# --- Asset Copying (dependency-tracked: copies only when assets change) ---
+file(GLOB_RECURSE ASSET_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/*)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
 add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/assets-stamp

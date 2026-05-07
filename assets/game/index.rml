@@ -1,0 +1,51 @@
+<rml>
+<head>
+    <title>RmlUi Panel</title>
+    <link type="text/rcss" href="style.rcss"/>
+    <style>
+      body {
+        display: flex;
+        flex-direction: row;
+        justify-content: flex-start;
+        align-items: flex-end;
+        font-family: Arial;
+        font-size: 14px;
+        padding: 0px;
+        margin: 0px;
+        width: 100%;
+        height: 100%;
+        border: 10px solid blue;
+      }
+
+      button {
+        background-color: rgba(255, 0, 0, 200);
+        color: #ffffff;
+        width: 10%;
+        height: 30%;
+        padding: 8px 20px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: bold;
+        display: inline-block;
+      }
+
+      button:active {
+        background-color: rgba(255, 0, 0, 255);
+      }
+
+      button#pass-btn {
+        background-color: rgba(0, 100, 255, 200);
+      }
+
+      button#pass-btn:active {
+        background-color: rgba(0, 100, 255, 255);
+      }
+
+    </style>
+</head>
+<body>
+    <button id="hello-btn">say hello (no passthrough)</button>
+    <button id="pass-btn">pass through</button>
+</body>
+</rml>
