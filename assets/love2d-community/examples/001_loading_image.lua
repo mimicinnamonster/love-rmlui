@@ -5,7 +5,7 @@ Draw it using love.graphics.draw
 ]]
 
 function love.load()
-    image = love.graphics.newImage("assets/love-ball.png")
+    image = love.graphics.newImage("love2d-community/assets/love-ball.png")
 end
 
 function love.draw()

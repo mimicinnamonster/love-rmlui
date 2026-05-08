@@ -12,6 +12,7 @@ local ui = rmlui:LoadDocument("assets/game/index.rml")
 if ui then
   local btn = ui:GetElementById("hello-btn")
   if btn then
+    btn:AddEventListener("mousemove", function(event) event:StopPropagation() end)
     btn:AddEventListener("mousedown", function(event) event:StopPropagation() end)
     btn:AddEventListener("click", function(event)
       event:StopPropagation()

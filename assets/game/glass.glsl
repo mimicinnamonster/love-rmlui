@@ -11,6 +11,7 @@ out vec4 finalColor;
 
 uniform vec2 _dimensions;
 uniform float _time;
+uniform float _intensity = 1.0;
 
 void main() {
     vec2 uv = fragTexCoord;
@@ -32,13 +33,13 @@ void main() {
 
     // ── Compose ──────────────────────────────────────────────────────
     vec3 base     = vec3(0.90, 0.93, 0.98);
-    vec3 shimmer  = tint * 0.20;
-    vec3 hl       = vec3(1.0) * sweep;
-    vec3 glow     = vec3(1.0) * edge_glow;
+    vec3 shimmer  = tint * 0.20 * _intensity;
+    vec3 hl       = vec3(1.0) * sweep * _intensity;
+    vec3 glow     = vec3(1.0) * edge_glow * _intensity;
 
     vec3 col = base + shimmer + hl + glow;
-    float alpha = clamp(0.65 + edge_glow * 0.3 + sweep * 0.25, 0.0, 1.0);
+    float alpha = clamp((0.65 + edge_glow * 0.3 + sweep * 0.25) * max(_intensity, 0.01), 0.0, 1.0);
 
-    // Premultiplied-alpha output
+    // Multiply by element color for text tinting
     finalColor = vec4(col * alpha, alpha) * fragColor;
 }

@@ -9,22 +9,25 @@
 exf = {}
 
 local List = require("list")
+
+local bgShader = love.graphics.newShader("love2d-community/background.glsl")
+
 function love.load()
 	exf.list = List:new(20, 40, 300, 450)
 	exf.smallfont = love.graphics.newFont(11)
 	exf.bigfont = love.graphics.newFont(16)
 
-	exf.bigball = love.graphics.newImage("assets/love-big-ball.png")
+	exf.bigball = love.graphics.newImage("love2d-community/assets/love-big-ball.png")
 
 	-- Find available demos.
-	local files =  love.filesystem.getDirectoryItems("examples")
+	local files =  love.filesystem.getDirectoryItems("love2d-community/examples")
 	local file, contents, title, info, id
 	local s, e
 	for i, v in ipairs(files) do
 		print(v)
 		--s, e, id = string.find(v, "e(%d%d%d%d)%.lua")
 		--if id then
-			file = love.filesystem.newFile("examples/" .. v)
+			file = love.filesystem.newFile("love2d-community/examples/" .. v)
 			file:open("r")
 			contents = file:read(1000)
 			file:close()
@@ -66,11 +69,22 @@ exf.callbacks = {"load", "update", "draw", "keypressed", "keyreleased",
 --for i, v in ipairs(exf.callbacks) do love[v] = exf.empty end
 
 function exf.update(dt)
+    if bgShader then
+        bgShader:send("time", love.timer.getTime())
+    end
     exf.list:update(dt)
 end
 
 function exf.draw()
+	-- Background: blue with faint moving checkerboard
 	love.graphics.setBackgroundColor(0.21, 0.67, 0.97)
+	if bgShader then
+		local w, h = love.graphics.getDimensions()
+		love.graphics.setShader(bgShader)
+		love.graphics.setColor(1, 1, 1, 1)
+		love.graphics.rectangle("fill", 0, 0, w, h)
+		love.graphics.setShader()
+	end
 
 	love.graphics.setColor(1, 1, 1)
 	love.graphics.setFont(exf.bigfont)
@@ -154,7 +168,7 @@ end
 function exf.start(i)
 	local item = exf.list.items[i]
 	if item then
-		exf.run("examples/" .. item.id, item.id .. " - " .. item.title)
+		exf.run("love2d-community/examples/" .. item.id, item.id .. " - " .. item.title)
 	else
 		print("Example ".. i .. " does not exist.")
 	end
@@ -163,7 +177,7 @@ end
 function exf.view(i)
 	local item = exf.list.items[i]
 	if item then
-		exf.run("example-browser/viewcode.lua", "Contents of " .. item.id .. " - " .. item.title, "examples/" .. item.id)
+		exf.run("love2d-community/example-browser/viewcode.lua", "Contents of " .. item.id .. " - " .. item.title, "love2d-community/examples/" .. item.id)
 	else
 		print("Example ".. i .. " does not exist.")
 	end

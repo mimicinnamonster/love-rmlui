@@ -1,5 +1,5 @@
 local currentPath = love.filesystem.getRequirePath()
-love.filesystem.setRequirePath(currentPath .. ";love2d-community/example-browser/?.lua;love2d-community/example-browser/?/init.lua")
+love.filesystem.setRequirePath(currentPath .. ";love2d-community/?.lua;love2d-community/?/init.lua;love2d-community/example-browser/?.lua;love2d-community/example-browser/?/init.lua")
 require("example-browser.main")
 
 local ui = rmlui:LoadDocument("assets/love2d-community/index.rml")
@@ -7,7 +7,13 @@ local ui = rmlui:LoadDocument("assets/love2d-community/index.rml")
 if ui then
   local btn = ui:GetElementById("hello-btn")
   if btn then
+    btn:AddEventListener("mousemove", function(event)
+      event:StopPropagation()
+    end)
     btn:AddEventListener("mousedown", function(event)
+      event:StopPropagation()
+    end)
+    btn:AddEventListener("mouseup", function(event)
       event:StopPropagation()
     end)
     btn:AddEventListener("click", function(event)

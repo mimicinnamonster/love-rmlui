@@ -89,6 +89,7 @@ private:
   struct ShaderEntry {
     unsigned int program = 0;
     Rml::Vector2f dimensions;
+    Rml::Dictionary parameters;
   };
 
   std::unordered_map<Rml::CompiledShaderHandle, ShaderEntry> shaders_;
@@ -96,4 +97,42 @@ private:
   Rml::CompiledShaderHandle next_handle_ = 1;
 
   static const char *kVertSrc;
+};
+
+// ===========================================================================
+// Custom shader decorator — like RmlUi's built-in shader decorator but
+// forwards extra CSS properties (intensity, etc.) as shader uniforms.
+// Usage:  decorator: shader("path.glsl" <intensity>);
+// ===========================================================================
+
+class ParamShaderDecorator : public Rml::Decorator {
+public:
+  ParamShaderDecorator(Rml::String path, float intensity);
+  ~ParamShaderDecorator() override;
+
+  Rml::DecoratorDataHandle GenerateElementData(Rml::Element *element,
+                                               Rml::BoxArea paint_area) const override;
+  void ReleaseElementData(Rml::DecoratorDataHandle handle) const override;
+  void RenderElement(Rml::Element *element, Rml::DecoratorDataHandle handle) const override;
+
+private:
+  Rml::String path_;
+  float intensity_;
+};
+
+class ParamShaderDecoratorInstancer : public Rml::DecoratorInstancer {
+public:
+  ParamShaderDecoratorInstancer();
+  ~ParamShaderDecoratorInstancer() override;
+
+  Rml::SharedPtr<Rml::Decorator> InstanceDecorator(
+      const Rml::String &name, const Rml::PropertyDictionary &properties,
+      const Rml::DecoratorInstancerInterface &instancer_interface) override;
+
+private:
+  struct PropertyIds {
+    Rml::PropertyId path;
+    Rml::PropertyId intensity;
+  };
+  PropertyIds ids_;
 };

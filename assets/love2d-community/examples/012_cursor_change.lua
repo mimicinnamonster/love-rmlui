@@ -2,7 +2,7 @@
 
 function love.load()
 	-- Load the "cursor" (with default hot spot 0, 0)
-	cursor = love.mouse.newCursor("assets/love-cursor.png")
+	cursor = love.mouse.newCursor("love2d-community/assets/love-cursor.png")
 
 	-- Set the cursor
 	love.mouse.setCursor( cursor )

@@ -8,7 +8,7 @@ Move your mouse up and down to set the strength of the shader
 ]]
 function love.load()
 	--load a sample image
-    image = love.graphics.newImage("assets/love-ball.png")
+    image = love.graphics.newImage("love2d-community/assets/love-ball.png")
 
 	-- Create a new canvas to draw the shader and the content on with the size of our window 
 	local sw, sh = love.graphics.getWidth(), love.graphics.getHeight()

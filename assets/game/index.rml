@@ -29,34 +29,22 @@
         border-width: 0px;
       }
 
-      button:active {
-        background-color: rgba(255, 0, 0, 255);
-      }
-
       button#pass-btn {
-        background-color: rgba(0, 100, 255, 200);
-      }
-
-      button#pass-btn:active {
-        background-color: rgba(0, 100, 255, 255);
+        background-color: rgba(0, 255, 0, 200);
       }
 
       button#glass-btn {
-        background-color: rgba(255, 255, 255, 0.15);
-        backdrop-filter: blur(8px);
-        decorator: shader("assets/game/glass.glsl");
+        background-color: rgba(0, 0, 255, 128);
+        backdrop-filter: blur(5px);
         border-width: 1px;
         border-color: rgba(255, 255, 255, 0.3);
         border-radius: 12px;
+        color: rgba(255, 255, 255, 0.9);
+        decorator: shader("assets/game/glass.glsl" 0.7);
       }
 
-      button#glass-btn:active {
-        background-color: rgba(255, 255, 255, 0.3);
-        backdrop-filter: blur(12px);
-        decorator: shader("assets/game/glass.glsl");
-        border-width: 1px;
-        border-color: rgba(255, 255, 255, 0.5);
-        border-radius: 12px;
+      button:hover {
+        color: black;
       }
 
     </style>

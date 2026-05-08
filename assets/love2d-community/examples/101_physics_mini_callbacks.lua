@@ -24,7 +24,7 @@ function love.load()
 	ground_fixture:setUserData("Ground") -- Set a string userdata
 
 	-- Load the image of the ball.
-	ball = love.graphics.newImage("assets/love-ball.png")
+	ball = love.graphics.newImage("love2d-community/assets/love-ball.png")
 
 	-- Create a Body for the circle.
 	body = love.physics.newBody(world, 400, 200, "dynamic")

@@ -3,7 +3,9 @@
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/Input.h>
+#include <RmlUi/Core/MeshUtilities.h>
 #include <RmlUi/Lua/Lua.h>
 #include <RmlUi/Lua/LuaType.h>
 #include <chrono>
@@ -138,13 +140,15 @@ static int l_rmlui_with_love(lua_State *L) {
             end
         end
         h.mousemoved = function(x, y, dx, dy, t)
+            rmlui_love.stopped = false
             local ok, err = pcall(function()
                 local rx = math.floor(x + 0.5)
                 local ry = math.floor(y + 0.5)
                 rmlui:ProcessMouseMove(rx, ry, 0)
             end)
             if not ok then print("rmlui mousemoved error: " .. tostring(err)) end
-            if _orig.mousemoved then
+            local blocked = rmlui_love.stopped
+            if not blocked and _orig.mousemoved then
                 return _orig.mousemoved(x, y, dx, dy, t)
             end
         end
@@ -348,6 +352,14 @@ void RmlUi::Init(int width, int height, lua_State *L) {
 
   Rml::SetSystemInterface(this);
   Rml::Initialise();
+
+  // Replace the built-in "shader" decorator with ours that supports
+  // extra CSS properties (intensity, etc.) forwarded as GLSL uniforms.
+  // CSS usage:  decorator: shader("path.glsl" <intensity>);
+  static ParamShaderDecoratorInstancer param_shader_instancer;
+  Rml::Factory::RegisterDecoratorInstancer("shader",
+                                           &param_shader_instancer);
+
   context = Rml::CreateContext("main", Rml::Vector2i(width, height));
 
   // Load a font for RmlUi
@@ -636,6 +648,7 @@ Rml::CompiledShaderHandle CustomRenderInterface::CompileShader(
   ShaderEntry e;
   e.program    = static_cast<unsigned>(prog);
   e.dimensions = dims;
+  e.parameters = params;
   shaders_[h]    = e;
   path_index_[value] = h;
 
@@ -671,6 +684,44 @@ void CustomRenderInterface::RenderShader(
   glUniform2f(glGetUniformLocation(prog, "_dimensions"),
               entry.dimensions.x, entry.dimensions.y);
 
+  // Forward decorator parameters as GLSL uniforms
+  for (const auto &[key, val] : entry.parameters) {
+    if (key == "value" || key == "dimensions") continue;
+    GLint loc = glGetUniformLocation(prog, key.c_str());
+    if (loc < 0) continue;
+
+    switch (val.GetType()) {
+      case Rml::Variant::FLOAT:
+        glUniform1f(loc, val.Get<float>());
+        break;
+      case Rml::Variant::INT:
+      case Rml::Variant::INT64:
+        glUniform1i(loc, static_cast<int>(val.Get<int64_t>()));
+        break;
+      case Rml::Variant::VECTOR2:
+        {
+          auto v = val.Get<Rml::Vector2f>();
+          glUniform2f(loc, v.x, v.y);
+        }
+        break;
+      case Rml::Variant::VECTOR3:
+        {
+          auto v = val.Get<Rml::Vector3f>();
+          glUniform3f(loc, v.x, v.y, v.z);
+        }
+        break;
+      case Rml::Variant::COLOURF:
+      case Rml::Variant::VECTOR4:
+        {
+          auto v = val.Get<Rml::Vector4f>();
+          glUniform4f(loc, v.x, v.y, v.z, v.w);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
   // Texture (usually 0 for shader decorators, but support it anyway)
   if (texture) {
     glUniform1i(glGetUniformLocation(prog, "_tex"), 0);
@@ -698,6 +749,93 @@ CustomRenderInterface::~CustomRenderInterface() {
   }
   shaders_.clear();
   path_index_.clear();
+}
+
+// ===========================================================================
+// Custom shader decorator — forwards extra CSS properties as GLSL uniforms
+// ===========================================================================
+
+struct ParamShaderData {
+  Rml::Geometry geometry;
+  Rml::CompiledShader shader;
+};
+
+ParamShaderDecorator::ParamShaderDecorator(Rml::String path, float intensity)
+    : path_(std::move(path)), intensity_(intensity) {}
+
+ParamShaderDecorator::~ParamShaderDecorator() {}
+
+Rml::DecoratorDataHandle ParamShaderDecorator::GenerateElementData(
+    Rml::Element *element, Rml::BoxArea paint_area) const {
+  auto *render_manager = element->GetRenderManager();
+  if (!render_manager) return INVALID_DECORATORDATAHANDLE;
+
+  Rml::RenderBox render_box = element->GetRenderBox(paint_area);
+  Rml::Vector2f dimensions = render_box.GetFillSize();
+
+  // Build params: path + dimensions + custom properties
+  Rml::Dictionary params;
+  params["value"] = Rml::Variant(path_);
+  params["dimensions"] = Rml::Variant(dimensions);
+  params["_intensity"] = Rml::Variant(intensity_);
+
+  Rml::CompiledShader shader =
+      render_manager->CompileShader("shader", params);
+  if (!shader) return INVALID_DECORATORDATAHANDLE;
+
+  Rml::Mesh mesh;
+  const auto &computed = element->GetComputedValues();
+  Rml::byte alpha = Rml::byte(computed.opacity() * 255.f);
+  Rml::MeshUtilities::GenerateBackground(
+      mesh, render_box, Rml::ColourbPremultiplied(alpha, alpha));
+
+  Rml::Vector2f offset = render_box.GetFillOffset();
+  for (auto &v : mesh.vertices)
+    v.tex_coord = (v.position - offset) / dimensions;
+
+  auto *data = new ParamShaderData{
+      render_manager->MakeGeometry(std::move(mesh)), std::move(shader)};
+  return reinterpret_cast<Rml::DecoratorDataHandle>(data);
+}
+
+void ParamShaderDecorator::ReleaseElementData(
+    Rml::DecoratorDataHandle handle) const {
+  delete reinterpret_cast<ParamShaderData *>(handle);
+}
+
+void ParamShaderDecorator::RenderElement(
+    Rml::Element *element,
+    Rml::DecoratorDataHandle handle) const {
+  auto *data = reinterpret_cast<ParamShaderData *>(handle);
+  data->geometry.Render(element->GetAbsoluteOffset(Rml::BoxArea::Border), {},
+                         data->shader);
+}
+
+ParamShaderDecoratorInstancer::ParamShaderDecoratorInstancer() {
+  ids_.path =
+      RegisterProperty("path", Rml::String()).AddParser("string").GetId();
+  ids_.intensity =
+      RegisterProperty("intensity", "1.0").AddParser("number").GetId();
+  RegisterShorthand("decorator", "path, intensity",
+                    Rml::ShorthandType::FallThrough);
+}
+
+ParamShaderDecoratorInstancer::~ParamShaderDecoratorInstancer() {}
+
+Rml::SharedPtr<Rml::Decorator>
+ParamShaderDecoratorInstancer::InstanceDecorator(
+    const Rml::String & /*name*/,
+    const Rml::PropertyDictionary &properties,
+    const Rml::DecoratorInstancerInterface & /*interface_*/) {
+  const auto *p_path = properties.GetProperty(ids_.path);
+  if (!p_path) return nullptr;
+  Rml::String path = p_path->Get<Rml::String>();
+
+  float intensity = 1.0f;
+  if (const auto *p_intensity = properties.GetProperty(ids_.intensity))
+    intensity = p_intensity->Get<float>();
+
+  return Rml::MakeShared<ParamShaderDecorator>(std::move(path), intensity);
 }
 
 // ===========================================================================

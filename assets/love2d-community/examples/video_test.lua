@@ -5,7 +5,7 @@ function love.load()
     love.graphics.setFont(love.graphics.newFont(11))
 
 	-- Load the video from a file, with audio
-	video = love.graphics.newVideo( "assets/HA-1112-M1LBuchon_flyby.ogg", {true} )
+	video = love.graphics.newVideo( "love2d-community/assets/HA-1112-M1LBuchon_flyby.ogg", {true} )
 	-- Get video height
 	videoheight = video:getHeight()
 	--Lower the volume

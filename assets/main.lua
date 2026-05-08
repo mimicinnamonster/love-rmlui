@@ -6,8 +6,9 @@ local water
 function love:load()
   rmlui:WithLove()
 
-  require "game.main"
-  water = require "game.water"
+  -- require "game.main"
+  -- water = require "game.water"
+  require "love2d-community.main"
 end
 
 function love:update(dt)

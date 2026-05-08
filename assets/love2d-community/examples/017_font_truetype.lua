@@ -2,7 +2,7 @@
 
 function love.load()
 	-- Create a new font with 32pt size and set it as default.
-	local f = love.graphics.newFont("assets/Grundschrift-Normal.otf", 24)
+	local f = love.graphics.newFont("love2d-community/assets/Grundschrift-Normal.otf", 24)
 	love.graphics.setFont(f)
 end
 

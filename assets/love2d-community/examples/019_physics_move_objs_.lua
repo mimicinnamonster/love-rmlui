@@ -9,7 +9,7 @@ function love.load()
 	SPEED = 500
 	ACCELERATION = 250
 	DECELERATION = 0
-	image = love.graphics.newImage("assets/love-ball.png")
+	image = love.graphics.newImage("love2d-community/assets/love-ball.png")
 	move=mega.movements.newMove(ACCELERATION,DECELERATION,SPEED,x,y)
 end
 

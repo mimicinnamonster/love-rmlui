@@ -2,7 +2,7 @@
 
 function love.load()
 	-- Load the "cursor"
-	image = love.graphics.newImage("assets/love-ball.png")
+	image = love.graphics.newImage("love2d-community/assets/love-ball.png")
 
     -- Hide the default mouse.
     love.mouse.setVisible(false)

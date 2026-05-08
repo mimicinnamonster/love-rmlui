@@ -24,7 +24,7 @@ function love.load()
 	love.graphics.setBackgroundColor(0.96, 0.77, 0.87)
 	
 	-- Load the source of the animation.
-	img = newImagePO2("assets/anim-boogie.png")
+	img = newImagePO2("love2d-community/assets/anim-boogie.png")
 	
 	-- Create an animation with a frame size of 32x32 and
 	-- 0.1s delay betwen each frame.
