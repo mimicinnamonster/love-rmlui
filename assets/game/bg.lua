@@ -1,19 +1,19 @@
 -- Smoothly scrolling grid background
-local water = {}
+local bg = {}
 local shader = nil
 
-function water.load()
-  shader = love.graphics.newShader("game/water.glsl")
-  return water
+function bg.load()
+  shader = love.graphics.newShader("game/bg.glsl")
+  return bg
 end
 
-function water.update(dt)
+function bg.update(dt)
   if shader then
     shader:send("time", love.timer.getTime())
   end
 end
 
-function water.draw()
+function bg.draw()
   if not shader then return end
   local w, h = love.graphics.getDimensions()
   love.graphics.setShader(shader)
@@ -22,8 +22,8 @@ function water.draw()
   love.graphics.setShader()
 end
 
-function water.getShader()
+function bg.getShader()
   return shader
 end
 
-return water
+return bg

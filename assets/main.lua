@@ -1,26 +1,41 @@
 require "love"
 require "rmlui"
 
-local water
-
 function love:load()
   rmlui:WithLove()
 
-  -- require "game.main"
-  -- water = require "game.water"
-  require "love2d-community.main"
+  require "game.main"
+  -- require "love2d-community.main"
 end
 
-function love:update(dt)
-  if water then
-    water.update(dt)
+local ui = rmlui:LoadDocument("assets/ui/index.rml")
+if ui then
+  local btn = ui:GetElementById("hello-btn")
+  if btn then
+    btn:AddEventListener("mousemove", function(event)
+      event:StopPropagation()
+    end)
+    btn:AddEventListener("mousedown", function(event)
+      event:StopPropagation()
+    end)
+    btn:AddEventListener("mouseup", function(event)
+      event:StopPropagation()
+    end)
+    btn:AddEventListener("click", function(event)
+      event:StopPropagation()
+      btn.inner_rml = "hello"
+      print("RmlUI: hello-btn clicked (blocked from Love)")
+    end)
+  end
+
+  local pass_btn = ui:GetElementById("pass-btn")
+  if pass_btn then
+    pass_btn:AddEventListener("click", function()
+      pass_btn.inner_rml = "passed!"
+      print("RmlUI: pass-btn clicked (reaches Love)")
+    end)
   end
 end
 
-function love:draw()
-  if water then
-    water.draw()
-  end
-end
-
+ui:Show()
 love:run()

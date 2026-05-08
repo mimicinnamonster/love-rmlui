@@ -104,7 +104,7 @@ void love_init_graphics(int width, int height) {
 
   // The context parameter is ignored by LOVE's OpenGL backend — it uses
   // whatever GL context is current when setMode is called.
-  gfx->setMode(nullptr, width, height, width, height, true, true, 0);
+  gfx->setMode(nullptr, width, height, width, height, true, true, 1);
   std::cout << "LOVE graphics initialised on our context." << std::endl;
 }
 

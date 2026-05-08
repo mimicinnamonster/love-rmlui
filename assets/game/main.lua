@@ -1,31 +1,19 @@
--- -------------------------------------------------------------------
--- Water shader background (scrolling grid pattern)
--- -------------------------------------------------------------------
-local water = require "game.water"
-water.load()
+-- Ogg Theora video playing full screen in a loop
+local video = love.graphics.newVideo("game/animation.ogg")
+local vw, vh = 480, 230
+video:play()
 
--- -------------------------------------------------------------------
--- RmlUI integration
--- -------------------------------------------------------------------
-local ui = rmlui:LoadDocument("assets/game/index.rml")
-
-if ui then
-  local btn = ui:GetElementById("hello-btn")
-  if btn then
-    btn:AddEventListener("mousemove", function(event) event:StopPropagation() end)
-    btn:AddEventListener("mousedown", function(event) event:StopPropagation() end)
-    btn:AddEventListener("click", function(event)
-      event:StopPropagation()
-      btn.inner_rml = "hello"
-    end)
-  end
-
-  local pass_btn = ui:GetElementById("pass-btn")
-  if pass_btn then
-    pass_btn:AddEventListener("click", function()
-      pass_btn.inner_rml = "passed!"
-    end)
+function love.update(dt)
+  if not video:isPlaying() then
+    video:seek(0)
+    video:play()
   end
 end
 
-ui:Show()
+function love.draw()
+  local w, h = love.graphics.getDimensions()
+  local scale = math.max(w / vw, h / vh)
+  local ox, oy = (w - vw * scale) / 2, (h - vh * scale) / 2
+  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.draw(video, ox, oy, 0, scale, scale)
+end
