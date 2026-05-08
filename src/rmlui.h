@@ -10,6 +10,8 @@ extern "C" {
 }
 
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 class RmlUi : public Rml::SystemInterface {
 public:
@@ -23,28 +25,75 @@ public:
   void Render();
   void SetPanelViewport(int w, int h, int offset_x, int offset_y);
 
+  // Pass captured background to seed RmlUi's layer 0 before UI renders.
+  void SetBackgroundTexture(unsigned int tex_id, int screen_w, int screen_h);
+
   // SystemInterface overrides
   double GetElapsedTime() override;
   void SetMouseCursor(const Rml::String &cursor_name) override;
 
 private:
   RmlUi() = default;
-  ~RmlUi() = default;
+  ~RmlUi() override;
+
+  // Set up the simple passthrough shader used to draw the captured LOVE
+  // background into RmlUi's layer 0, so backdrop-filter can see it.
+  bool initBackgroundShader();
+  void renderBackground();
 
   Rml::Context *context = nullptr;
   RenderInterface_GL3 *renderer = nullptr;
   int screen_height = 600;
+
+  // Background capture texture (set each frame from LOVE's context)
+  unsigned int background_tex = 0;
+  int capture_width = 0;
+  int capture_height = 0;
+
+  // Simple passthrough shader for drawing the captured texture
+  unsigned int bg_program = 0;
+  int bg_tex_loc = -1;
+  // Fullscreen quad VAO for the background
+  unsigned int bg_vao = 0;
+  unsigned bg_vbo = 0;
 };
 
 /// Register the "rmlui" module preloader (package.preload["rmlui"]).
-/// Does NOT create any windows or initialise RmlUi — that happens lazily
-/// when Lua code calls rmlui_init() / _rmlui_ensure_subsystem().
 void rmlui_init(lua_State *L);
 
-/// Lazily initialise the RmlUi subsystem: ensures the SDL window exists
-/// (calls sdl_get_window), creates the RmlUi renderer + context, installs
-/// input wrappers.  Idempotent — safe to call multiple times.
-void rmlui_ensure_subsystem(lua_State *L);
+// ===========================================================================
+// Custom renderer — extends the GL3 backend to support runtime GLSL loading
+// via the  shader("file.glsl")  decorator in RCSS.
+// ===========================================================================
+class CustomRenderInterface : public RenderInterface_GL3 {
+public:
+  ~CustomRenderInterface() override;
 
-/// Register C utility functions into the Lua state (e.g. love_key_to_rml).
-void rmlui_register_utils(lua_State *L);
+  Rml::CompiledShaderHandle CompileShader(const Rml::String &name,
+                                          const Rml::Dictionary &parameters) override;
+  void RenderShader(Rml::CompiledShaderHandle shader,
+                    Rml::CompiledGeometryHandle geometry,
+                    Rml::Vector2f translation,
+                    Rml::TextureHandle texture) override;
+  void ReleaseShader(Rml::CompiledShaderHandle shader) override;
+
+private:
+  // The internal geometry layout (matches Gfx::CompiledGeometryData).
+  struct GeomData {
+    unsigned int vao;
+    unsigned int vbo;
+    unsigned int ibo;
+    int draw_count;
+  };
+
+  struct ShaderEntry {
+    unsigned int program = 0;
+    Rml::Vector2f dimensions;
+  };
+
+  std::unordered_map<Rml::CompiledShaderHandle, ShaderEntry> shaders_;
+  std::unordered_map<std::string, Rml::CompiledShaderHandle> path_index_;
+  Rml::CompiledShaderHandle next_handle_ = 1;
+
+  static const char *kVertSrc;
+};

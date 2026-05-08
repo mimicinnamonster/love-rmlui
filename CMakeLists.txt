@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.19)
+cmake_minimum_required(VERSION 3.25)
 project(love-rmlui C CXX)
 
 set(CMAKE_C_STANDARD 99)

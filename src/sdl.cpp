@@ -2,6 +2,7 @@
 #include "rmlui.h"
 
 #include <iostream>
+#include <vector>
 
 // glFinish() is needed for proper context-switch synchronisation on macOS
 // (Metal translation layer).  Each GL context maps to an independent Metal
@@ -63,6 +64,14 @@ SDL_Window *sdl_get_window(const char *title, int width, int height,
     g_window = nullptr;
     return nullptr;
   }
+
+  // Make LOVE context current so the next shared context can access
+  // LOVE's texture objects (needed for the glass shader's background
+  // capture texture).
+  SDL_GL_MakeCurrent(g_window, g_love_gl_context);
+
+  // Set the share attribute before creating the RmlUi context.
+  SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
 
   g_rmlui_gl_context = SDL_GL_CreateContext(g_window);
   if (!g_rmlui_gl_context) {
@@ -126,6 +135,50 @@ void sdl_render_rmlui_frame() {
     // Ensure all LOVE drawing commands have completed on the GPU before
     // RmlUi starts rendering on top.
     glFinish();
+
+    // ----------------------------------------------------------------
+    //  Capture the default framebuffer (water background from LOVE)
+    //  into a shared texture before switching contexts.
+    // ----------------------------------------------------------------
+    {
+      int w = 0, h = 0;
+      SDL_GetWindowSize(g_window, &w, &h);
+      if (w > 0 && h > 0) {
+        // The contexts now share texture objects, so this texture
+        // created in LOVE's context is accessible from RmlUi's context.
+        static GLuint capture_tex = 0;
+        if (!capture_tex)
+          glGenTextures(1, &capture_tex);
+
+        GLint prev_tex = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
+
+        // Capture the current screen (water background from LOVE)
+        std::vector<uint8_t> pixels(static_cast<size_t>(w * h * 4));
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        (void)glGetError();
+
+        glBindTexture(GL_TEXTURE_2D, capture_tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
+                     GL_UNSIGNED_BYTE, pixels.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex));
+        (void)glGetError(); // clear errors from tex ops
+
+        // Flush so the RmlUi context sees the texture content
+        glFinish();
+
+        // Store before switching — ID is valid in both contexts now
+        RmlUi::Get().SetBackgroundTexture(capture_tex, w, h);
+
+        // Debug: print capture size
+        // std::cout << "Captured " << w << "x" << h << std::endl;
+      }
+    }
 
     // Switch to RmlUi's context.
     SDL_GL_MakeCurrent(g_window, g_rmlui_gl_context);

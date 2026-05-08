@@ -16,6 +16,39 @@
 #include <modules/love/love.h>
 #include <modules/window/Window.h>
 
+// OpenGL (core profile, no deprecated functions)
+#define GL_SILENCE_DEPRECATION
+#include <OpenGL/gl3.h>
+
+// ---------------------------------------------------------------------------
+// Simple passthrough vertex shader for drawing the background texture into
+// RmlUi's layer 0.  We cannot use RmlUi's internal shaders because they are
+// private to the GL3 backend.
+// ---------------------------------------------------------------------------
+static const char* bg_vert_src = R"(
+#version 330
+in vec2 inPosition;
+in vec2 inTexCoord0;
+out vec2 fragTexCoord;
+void main() {
+    fragTexCoord = inTexCoord0;
+    gl_Position = vec4(inPosition, 0.0, 1.0);
+}
+)";
+
+static const char* bg_frag_src = R"(
+#version 330
+uniform sampler2D _tex;
+in vec2 fragTexCoord;
+out vec4 finalColor;
+void main() {
+    finalColor = texture(_tex, fragTexCoord);
+}
+)";
+
+// ---------------------------------------------------------------------------
+// LOVE integration — present hook
+// ---------------------------------------------------------------------------
 static int l_rmlui_with_love(lua_State *L) {
   lua_getglobal(L, "love");
 
@@ -310,7 +343,7 @@ void RmlUi::Init(int width, int height, lua_State *L) {
     return;
   }
 
-  renderer = new RenderInterface_GL3();
+  renderer = new CustomRenderInterface();
   Rml::SetRenderInterface(renderer);
 
   Rml::SetSystemInterface(this);
@@ -326,13 +359,30 @@ void RmlUi::Init(int width, int height, lua_State *L) {
     renderer->SetViewport(width, height);
   }
 
+  // Compile the simple background passthrough shader
+  initBackgroundShader();
+
   // Initialize RmlUi's Lua bindings on the existing Lua state.
   Rml::Lua::Initialise(L);
 
   // Push the RmlUi context as the "rmlui" global.
-  // Input hooks and Lua scripts use it directly via rmlui:Method().
   Rml::Lua::LuaType<Rml::Context>::push(L, context, false);
   lua_setglobal(L, "rmlui");
+}
+
+RmlUi::~RmlUi() {
+  if (bg_program)
+    glDeleteProgram(bg_program);
+  if (bg_vao)
+    glDeleteVertexArrays(1, &bg_vao);
+  if (bg_vbo)
+    glDeleteBuffers(1, &bg_vbo);
+}
+
+void RmlUi::SetBackgroundTexture(unsigned int tex_id, int screen_w, int screen_h) {
+  background_tex = tex_id;
+  capture_width = screen_w;
+  capture_height = screen_h;
 }
 
 void RmlUi::SetPanelViewport(int w, int h, int offset_x, int offset_y) {
@@ -354,6 +404,9 @@ void RmlUi::Update(float dt) {
 void RmlUi::Render() {
   if (context && renderer) {
     renderer->BeginFrame();
+    // Seed RmlUi's layer 0 with the captured LOVE water background
+    // so buttons with backdrop-filter: blur() can see it.
+    renderBackground();
     context->Render();
     renderer->EndFrame();
   }
@@ -368,6 +421,283 @@ double RmlUi::GetElapsedTime() {
 
 void RmlUi::SetMouseCursor(const Rml::String &cursor_name) {
   (void)cursor_name;
+}
+
+// -----------------------------------------------------------------------
+// Background shader: simple passthrough to draw captured LOVE framebuffer
+// into RmlUi's layer 0 so backdrop-filter can access it.
+// -----------------------------------------------------------------------
+bool RmlUi::initBackgroundShader() {
+  // Vertex shader
+  GLuint vert = glCreateShader(GL_VERTEX_SHADER);
+  glShaderSource(vert, 1, &bg_vert_src, nullptr);
+  glCompileShader(vert);
+  GLint status = 0;
+  glGetShaderiv(vert, GL_COMPILE_STATUS, &status);
+  if (!status) {
+    std::cerr << "RmlUi bg shader: vertex compile failed" << std::endl;
+    glDeleteShader(vert);
+    return false;
+  }
+
+  // Fragment shader
+  GLuint frag = glCreateShader(GL_FRAGMENT_SHADER);
+  glShaderSource(frag, 1, &bg_frag_src, nullptr);
+  glCompileShader(frag);
+  glGetShaderiv(frag, GL_COMPILE_STATUS, &status);
+  if (!status) {
+    std::cerr << "RmlUi bg shader: fragment compile failed" << std::endl;
+    glDeleteShader(vert);
+    glDeleteShader(frag);
+    return false;
+  }
+
+  // Program
+  bg_program = glCreateProgram();
+  glBindAttribLocation(bg_program, 0, "inPosition");
+  glBindAttribLocation(bg_program, 1, "inColor0");
+  glBindAttribLocation(bg_program, 2, "inTexCoord0");
+  glAttachShader(bg_program, vert);
+  glAttachShader(bg_program, frag);
+  glLinkProgram(bg_program);
+
+  glDeleteShader(vert);
+  glDeleteShader(frag);
+
+  glGetProgramiv(bg_program, GL_LINK_STATUS, &status);
+  if (!status) {
+    std::cerr << "RmlUi bg shader: link failed" << std::endl;
+    glDeleteProgram(bg_program);
+    bg_program = 0;
+    return false;
+  }
+
+  bg_tex_loc = glGetUniformLocation(bg_program, "_tex");
+
+  // Fullscreen quad VAO/VBO
+  // Vertices: position (vec2) + texcoord (vec2) interleaved
+  const float quad[] = {
+    // pos        tex
+    -1.f, -1.f,  0.f, 0.f,
+     1.f, -1.f,  1.f, 0.f,
+     1.f,  1.f,  1.f, 1.f,
+    -1.f,  1.f,  0.f, 1.f,
+  };
+
+  glGenVertexArrays(1, &bg_vao);
+  glGenBuffers(1, &bg_vbo);
+  glBindVertexArray(bg_vao);
+
+  glBindBuffer(GL_ARRAY_BUFFER, bg_vbo);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+
+  glEnableVertexAttribArray(0); // inPosition
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)0);
+  glEnableVertexAttribArray(2); // inTexCoord0
+  glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void*)(2 * sizeof(float)));
+
+  glBindVertexArray(0);
+
+  return true;
+}
+
+void RmlUi::renderBackground() {
+  if (!background_tex || !bg_program)
+    return;
+
+  glUseProgram(bg_program);
+  glUniform1i(bg_tex_loc, 0);
+  glBindTexture(GL_TEXTURE_2D, background_tex);
+
+  glBindVertexArray(bg_vao);
+  glDrawArrays(GL_TRIANGLE_FAN, 0, 4);
+  glBindVertexArray(0);
+
+  // Let RmlUi know the program state changed
+  renderer->ResetProgram();
+}
+
+// ===========================================================================
+// CustomRenderInterface — runtime GLSL loading via shader(file.glsl)
+// ===========================================================================
+
+const char *CustomRenderInterface::kVertSrc = R"(
+#version 330
+uniform vec2 _translate;
+uniform mat4 _transform;
+in vec2 inPosition;
+in vec4 inColor0;
+in vec2 inTexCoord0;
+out vec2 fragTexCoord;
+out vec4 fragColor;
+void main() {
+    fragTexCoord = inTexCoord0;
+    fragColor = inColor0;
+    vec2 translatedPos = inPosition + _translate;
+    vec4 outPos = _transform * vec4(translatedPos, 0.0, 1.0);
+    gl_Position = outPos;
+}
+)";
+
+static GLuint compile_gl_shader(GLenum type, const char *source) {
+  GLuint shader = glCreateShader(type);
+  glShaderSource(shader, 1, &source, nullptr);
+  glCompileShader(shader);
+  GLint ok = 0;
+  glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+  if (!ok) {
+    GLint len = 0;
+    glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &len);
+    std::string msg(len, '\0');
+    glGetShaderInfoLog(shader, len, nullptr, &msg[0]);
+    Rml::Log::Message(Rml::Log::LT_ERROR,
+      "CustomShader %s compile error:\n%s",
+      (type == GL_VERTEX_SHADER ? "vert" : "frag"), msg.c_str());
+    glDeleteShader(shader);
+    return 0;
+  }
+  return shader;
+}
+
+Rml::CompiledShaderHandle CustomRenderInterface::CompileShader(
+    const Rml::String &name, const Rml::Dictionary &params) {
+  if (name != "shader")
+    return RenderInterface_GL3::CompileShader(name, params);
+
+  std::string value = Rml::Get(params, "value", std::string());
+  Rml::Vector2f dims = Rml::Get(params, "dimensions", Rml::Vector2f{});
+
+  if (value.empty() || value == "creation")
+    return RenderInterface_GL3::CompileShader(name, params);
+
+  // Cache hit — return existing handle (permanent cache)
+  {
+    auto it = path_index_.find(value);
+    if (it != path_index_.end())
+      return it->second;
+  }
+
+  // Load via RmlUi's file interface (handles doc-relative paths etc.)
+  Rml::FileInterface *fi = Rml::GetFileInterface();
+  Rml::FileHandle fh = fi->Open(value);
+  if (!fh) {
+    Rml::Log::Message(Rml::Log::LT_ERROR,
+      "CustomShader: cannot open '%s'", value.c_str());
+    return {};
+  }
+  fi->Seek(fh, 0, SEEK_END);
+  size_t sz = fi->Tell(fh);
+  fi->Seek(fh, 0, SEEK_SET);
+  if (sz == 0) {
+    Rml::Log::Message(Rml::Log::LT_ERROR,
+      "CustomShader: '%s' is empty", value.c_str());
+    fi->Close(fh);
+    return {};
+  }
+  std::string src(sz, '\0');
+  fi->Read(&src[0], sz, fh);
+  fi->Close(fh);
+
+  // Prepend #version if the user forgot
+  size_t fc = src.find_first_not_of(" \t\n\r\v\f");
+  if (fc == std::string::npos || src.compare(fc, 8, "#version") != 0)
+    src = "#version 330\n" + src;
+
+  // Compile
+  GLuint vert = compile_gl_shader(GL_VERTEX_SHADER, kVertSrc);
+  if (!vert) return {};
+  GLuint frag = compile_gl_shader(GL_FRAGMENT_SHADER, src.c_str());
+  if (!frag) { glDeleteShader(vert); return {}; }
+
+  GLuint prog = glCreateProgram();
+  glBindAttribLocation(prog, 0, "inPosition");
+  glBindAttribLocation(prog, 1, "inColor0");
+  glBindAttribLocation(prog, 2, "inTexCoord0");
+  glAttachShader(prog, vert);
+  glAttachShader(prog, frag);
+  glLinkProgram(prog);
+  glDeleteShader(vert);
+  glDeleteShader(frag);
+
+  GLint ok = 0;
+  glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+  if (!ok) {
+    GLint len = 0;
+    glGetProgramiv(prog, GL_INFO_LOG_LENGTH, &len);
+    std::string msg(len, '\0');
+    glGetProgramInfoLog(prog, len, nullptr, &msg[0]);
+    Rml::Log::Message(Rml::Log::LT_ERROR,
+      "CustomShader link error:\n%s", msg.c_str());
+    glDeleteProgram(prog);
+    return {};
+  }
+
+  Rml::CompiledShaderHandle h = next_handle_++;
+  ShaderEntry e;
+  e.program    = static_cast<unsigned>(prog);
+  e.dimensions = dims;
+  shaders_[h]    = e;
+  path_index_[value] = h;
+
+  Rml::Log::Message(Rml::Log::LT_INFO,
+    "CustomShader: loaded '%s' (handle %zu)", value.c_str(), (size_t)h);
+  return h;
+}
+
+void CustomRenderInterface::RenderShader(
+    Rml::CompiledShaderHandle shader,
+    Rml::CompiledGeometryHandle geometry,
+    Rml::Vector2f translation, Rml::TextureHandle texture) {
+  auto it = shaders_.find(shader);
+  if (it == shaders_.end()) {
+    RenderInterface_GL3::RenderShader(shader, geometry, translation, texture);
+    return;
+  }
+
+  const ShaderEntry &entry = it->second;
+  GLuint prog = entry.program;
+
+  glUseProgram(prog);
+
+  // Standard uniforms that match RmlUi's built-in conventions
+  const Rml::Matrix4f &xf = GetTransform();
+  glUniformMatrix4fv(glGetUniformLocation(prog, "_transform"),
+                     1, GL_FALSE, xf.data());
+  glUniform2fv(glGetUniformLocation(prog, "_translate"), 1, &translation.x);
+
+  // Custom uniforms useful for animated / procedural effects
+  float t = static_cast<float>(Rml::GetSystemInterface()->GetElapsedTime());
+  glUniform1f(glGetUniformLocation(prog, "_time"), t);
+  glUniform2f(glGetUniformLocation(prog, "_dimensions"),
+              entry.dimensions.x, entry.dimensions.y);
+
+  // Texture (usually 0 for shader decorators, but support it anyway)
+  if (texture) {
+    glUniform1i(glGetUniformLocation(prog, "_tex"), 0);
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
+  }
+
+  // Draw the geometry (the handle is Gfx::CompiledGeometryData* under the hood)
+  const GeomData *gd = reinterpret_cast<const GeomData *>(geometry);
+  glBindVertexArray(gd->vao);
+  glDrawElements(GL_TRIANGLES, gd->draw_count, GL_UNSIGNED_INT, nullptr);
+  glBindVertexArray(0);
+  glBindTexture(GL_TEXTURE_2D, 0);
+
+  ResetProgram();
+}
+
+void CustomRenderInterface::ReleaseShader(Rml::CompiledShaderHandle /*shader*/) {
+  // Permanent cache — shaders live for the app lifetime
+  // and are cleaned up in the destructor.
+}
+
+CustomRenderInterface::~CustomRenderInterface() {
+  for (auto &[h, e] : shaders_) {
+    if (e.program) glDeleteProgram(static_cast<GLuint>(e.program));
+  }
+  shaders_.clear();
+  path_index_.clear();
 }
 
 // ===========================================================================

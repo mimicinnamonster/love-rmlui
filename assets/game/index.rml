@@ -1,7 +1,6 @@
 <rml>
 <head>
     <title>RmlUi Panel</title>
-    <link type="text/rcss" href="style.rcss"/>
     <style>
       body {
         display: flex;
@@ -14,8 +13,6 @@
         margin: 0px;
         width: 100%;
         height: 100%;
-        border-width: 10px;
-        border-color: blue;
       }
 
       button {
@@ -44,10 +41,29 @@
         background-color: rgba(0, 100, 255, 255);
       }
 
+      button#glass-btn {
+        background-color: rgba(255, 255, 255, 0.15);
+        backdrop-filter: blur(8px);
+        decorator: shader("assets/game/glass.glsl");
+        border-width: 1px;
+        border-color: rgba(255, 255, 255, 0.3);
+        border-radius: 12px;
+      }
+
+      button#glass-btn:active {
+        background-color: rgba(255, 255, 255, 0.3);
+        backdrop-filter: blur(12px);
+        decorator: shader("assets/game/glass.glsl");
+        border-width: 1px;
+        border-color: rgba(255, 255, 255, 0.5);
+        border-radius: 12px;
+      }
+
     </style>
 </head>
 <body>
     <button id="hello-btn">say hello (no passthrough)</button>
     <button id="pass-btn">pass through</button>
+    <button id="glass-btn">glass button</button>
 </body>
 </rml>
