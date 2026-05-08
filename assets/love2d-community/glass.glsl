@@ -3,6 +3,10 @@
 // ---------------------------------------------------------------------------
 // Glass button — animated iridescent glass surface shader.
 // Renders on top of backdrop-filter: blur() for the full glass effect.
+//
+// The moving highlight always starts from the top-left corner when the
+// user hovers over the element — _startTime is captured when the
+// decorator instance is created (aka hover begins).
 // ---------------------------------------------------------------------------
 
 in vec2 fragTexCoord;
@@ -11,18 +15,24 @@ out vec4 finalColor;
 
 uniform vec2 _dimensions;
 uniform float _time;
+uniform float _startTime;
 
 void main() {
     vec2 uv = fragTexCoord;
 
-    // ── Animated rainbow shimmer ─────────────────────────────────────
-    float t = _time * 0.3;
+    // ── Animated rainbow shimmer (reset to start on every hover) ────
+    float t = (_time - _startTime) * 0.3;
     float hue = sin(uv.x * 6.0 + uv.y * 4.0 + t) * 0.5 + 0.5;
     vec3 tint = 0.5 + 0.5 * cos(6.283 * (hue + vec3(0.0, 0.33, 0.67)));
 
-    // ── Moving highlight ─────────────────────────────────────────────
-    float sweep = pow(max(0.0, sin(uv.x * 3.0 + uv.y * 2.0 - _time * 1.5)), 6.0);
-    sweep *= 0.5;
+    // ── Moving highlight (starts at top-left corner, sweeps diagonally) ─
+    // At t=0 the band sits at the top-left (diagDist = 0).
+    // As local time increases, it travels toward the bottom-right.
+    float localTime = _time - _startTime;
+    float diagDist  = length(uv);                      // 0 at top-left, increases outward
+    float bandPos   = localTime * 0.6;                  // how far the band has traveled
+    float sweep     = exp(-pow((diagDist - bandPos) * 6.0, 2.0));
+    sweep *= 0.6;
 
     // ── Edge glow ────────────────────────────────────────────────────
     float dx = 1.0 - abs(uv.x - 0.5) * 2.0;

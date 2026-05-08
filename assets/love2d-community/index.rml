@@ -16,7 +16,6 @@
       }
 
       button {
-        background-color: rgba(255, 0, 0, 255);
         color: #ffffff;
         width: 10%;
         height: 30%;
@@ -29,25 +28,29 @@
         border-width: 0px;
       }
 
+      button:hover {
+        color: black;
+        decorator: shader("assets/game/glass.glsl" 0.7);
+      }
+
+      button#hello-btn {
+        background-color: rgba(255, 0, 0, 255);
+      }
+
       button#pass-btn {
         background-color: rgba(0, 255, 0, 128);
       }
 
       button#glass-btn {
-        background-color: rgba(0, 0, 255, 64);
+        background-color: rgba(0, 255, 255, 64);
         backdrop-filter: blur(8px);
-      }
-
-      button:hover {
-        color: black;
-        decorator: shader("assets/game/glass.glsl" 0.5);
       }
 
     </style>
 </head>
 <body>
     <button id="hello-btn">say hello (no passthrough)</button>
-    <button id="pass-btn">pass through</button>
+    <button id="pass-btn" data-shader-continuous="true">pass through</button>
     <button id="glass-btn">glass button</button>
 </body>
 </rml>

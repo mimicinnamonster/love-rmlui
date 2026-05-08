@@ -22,6 +22,22 @@
 #define GL_SILENCE_DEPRECATION
 #include <OpenGL/gl3.h>
 
+// ── Per-element shader uniforms ──────────────────────────────────────────
+// Frame uniforms: set from Lua via element:set_shader_uniform(),
+// keyed by Element pointer, forwarded to the shader every frame.
+static std::unordered_map<Rml::Element*, Rml::Dictionary> g_frame_uniforms;
+
+// Bridge: decorator → renderer.
+// Set by ParamShaderDecorator::RenderElement before geometry.Render(),
+// read by CustomRenderInterface::RenderShader to forward per-instance
+// and per-frame uniforms to the active GLSL program.
+static Rml::Dictionary g_current_instance_uniforms;
+
+// Tracks the first render time per element (set once per hover, persists
+// across GenerateElementData calls so _startTime isn't continuously reset).
+// Cleaned up in ReleaseElementData when the decorator is destroyed.
+static std::unordered_map<Rml::Element*, float> g_hover_start_times;
+
 // ---------------------------------------------------------------------------
 // Simple passthrough vertex shader for drawing the background texture into
 // RmlUi's layer 0.  We cannot use RmlUi's internal shaders because they are
@@ -98,7 +114,8 @@ static int l_rmlui_with_love(lua_State *L) {
       local _stop = Event.StopPropagation
       Event.StopPropagation = function(self)
         rmlui_love.stopped = true
-        return _stop(self)
+        local ok, err = pcall(_stop, self)
+        if not ok then print("rmlui: _stop error: " .. tostring(err)) end
       end
       local _istop = Event.StopImmediatePropagation
       Event.StopImmediatePropagation = function(self)
@@ -120,8 +137,7 @@ static int l_rmlui_with_love(lua_State *L) {
                 rmlui:ProcessMouseButtonDown(b - 1, 0)
             end)
             if not ok then print("rmlui mousepressed error: " .. tostring(err)) end
-            local blocked = rmlui_love.stopped
-            if not blocked and _orig.mousepressed then
+            if not rmlui_love.stopped and _orig.mousepressed then
                 return _orig.mousepressed(x, y, b, t, c)
             end
         end
@@ -134,21 +150,28 @@ static int l_rmlui_with_love(lua_State *L) {
                 rmlui:ProcessMouseButtonUp(b - 1, 0)
             end)
             if not ok then print("rmlui mousereleased error: " .. tostring(err)) end
-            local blocked = rmlui_love.stopped
-            if not blocked and _orig.mousereleased then
+            if not rmlui_love.stopped and _orig.mousereleased then
                 return _orig.mousereleased(x, y, b, t, c)
             end
         end
         h.mousemoved = function(x, y, dx, dy, t)
+            local rx = math.floor(x + 0.5)
+            local ry = math.floor(y + 0.5)
+            -- RmlUi skips dispatching mousemove events when the mouse position
+            -- hasn't changed (mouse_moved check in Context::ProcessMouseMove).
+            -- Call ProcessMouseLeave first so mouse_active becomes false, which
+            -- forces mouse_moved = true even for duplicate coordinates, ensuring
+            -- the button's mousemove event listener fires and StopPropagation works.
             rmlui_love.stopped = false
-            local ok, err = pcall(function()
-                local rx = math.floor(x + 0.5)
-                local ry = math.floor(y + 0.5)
+            local ok = pcall(function()
+                rmlui:ProcessMouseLeave()
                 rmlui:ProcessMouseMove(rx, ry, 0)
             end)
-            if not ok then print("rmlui mousemoved error: " .. tostring(err)) end
-            local blocked = rmlui_love.stopped
-            if not blocked and _orig.mousemoved then
+            if not ok then print("rmlui mousemoved error")
+            elseif rmlui_love.stopped then
+                return -- blocked, skip LOVE
+            end
+            if _orig.mousemoved then
                 return _orig.mousemoved(x, y, dx, dy, t)
             end
         end
@@ -376,6 +399,56 @@ void RmlUi::Init(int width, int height, lua_State *L) {
 
   // Initialize RmlUi's Lua bindings on the existing Lua state.
   Rml::Lua::Initialise(L);
+
+  // Register Element:set_shader_uniform(key, value) for per-frame custom uniforms.
+  // Usage:  btn:set_shader_uniform("_glow", 0.5)
+  // Supports: number → float, boolean → int, {x,y} → vec2, {x,y,z} → vec3, {x,y,z,w} → vec4
+  lua_getglobal(L, "Element");
+  if (lua_istable(L, -1)) {
+    lua_pushcfunction(L, [](lua_State *L_) -> int {
+      auto *element = Rml::Lua::LuaType<Rml::Element>::check(L_, 1);
+      if (!element) return 0;
+      const char *key = luaL_checkstring(L_, 2);
+
+      Rml::Variant val;
+      switch (lua_type(L_, 3)) {
+        case LUA_TNUMBER:
+          val = static_cast<float>(lua_tonumber(L_, 3));
+          break;
+        case LUA_TBOOLEAN:
+          val = static_cast<int>(lua_toboolean(L_, 3));
+          break;
+        case LUA_TTABLE: {
+          lua_len(L_, 3);
+          lua_Integer len = lua_tointeger(L_, -1);
+          lua_pop(L_, 1);
+          if (len == 2) {
+            float v[2];
+            for (int i = 0; i < 2; i++) { lua_rawgeti(L_, 3, i + 1); v[i] = static_cast<float>(lua_tonumber(L_, -1)); lua_pop(L_, 1); }
+            val = Rml::Vector2f(v[0], v[1]);
+          } else if (len == 3) {
+            float v[3];
+            for (int i = 0; i < 3; i++) { lua_rawgeti(L_, 3, i + 1); v[i] = static_cast<float>(lua_tonumber(L_, -1)); lua_pop(L_, 1); }
+            val = Rml::Vector3f(v[0], v[1], v[2]);
+          } else if (len >= 4) {
+            float v[4];
+            for (int i = 0; i < 4; i++) { lua_rawgeti(L_, 3, i + 1); v[i] = static_cast<float>(lua_tonumber(L_, -1)); lua_pop(L_, 1); }
+            val = Rml::Vector4f(v[0], v[1], v[2], v[3]);
+          }
+          break;
+        }
+        default:
+          break;
+      }
+
+      if (val.GetType() != Rml::Variant::NONE)
+        g_frame_uniforms[element][key] = std::move(val);
+
+      return 0;
+    });
+    lua_setfield(L, -2, "set_shader_uniform");
+    lua_pop(L, 1);
+  }
 
   // Push the RmlUi context as the "rmlui" global.
   Rml::Lua::LuaType<Rml::Context>::push(L, context, false);
@@ -722,6 +795,44 @@ void CustomRenderInterface::RenderShader(
     }
   }
 
+  // Forward per-instance and per-frame uniforms (set via the static bridge
+  // in ParamShaderDecorator::RenderElement).
+  for (const auto &[key, val] : g_current_instance_uniforms) {
+    GLint loc = glGetUniformLocation(prog, key.c_str());
+    if (loc < 0) continue;
+
+    switch (val.GetType()) {
+      case Rml::Variant::FLOAT:
+        glUniform1f(loc, val.Get<float>());
+        break;
+      case Rml::Variant::INT:
+      case Rml::Variant::INT64:
+        glUniform1i(loc, static_cast<int>(val.Get<int64_t>()));
+        break;
+      case Rml::Variant::VECTOR2:
+        {
+          auto v = val.Get<Rml::Vector2f>();
+          glUniform2f(loc, v.x, v.y);
+        }
+        break;
+      case Rml::Variant::VECTOR3:
+        {
+          auto v = val.Get<Rml::Vector3f>();
+          glUniform3f(loc, v.x, v.y, v.z);
+        }
+        break;
+      case Rml::Variant::COLOURF:
+      case Rml::Variant::VECTOR4:
+        {
+          auto v = val.Get<Rml::Vector4f>();
+          glUniform4f(loc, v.x, v.y, v.z, v.w);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
   // Texture (usually 0 for shader decorators, but support it anyway)
   if (texture) {
     glUniform1i(glGetUniformLocation(prog, "_tex"), 0);
@@ -758,6 +869,8 @@ CustomRenderInterface::~CustomRenderInterface() {
 struct ParamShaderData {
   Rml::Geometry geometry;
   Rml::CompiledShader shader;
+  Rml::Dictionary instance_uniforms;
+  Rml::Element* element = nullptr; // for cleanup in ReleaseElementData
 };
 
 ParamShaderDecorator::ParamShaderDecorator(Rml::String path, float intensity)
@@ -795,20 +908,53 @@ Rml::DecoratorDataHandle ParamShaderDecorator::GenerateElementData(
 
   auto *data = new ParamShaderData{
       render_manager->MakeGeometry(std::move(mesh)), std::move(shader)};
+  data->element = element;
+
   return reinterpret_cast<Rml::DecoratorDataHandle>(data);
 }
 
 void ParamShaderDecorator::ReleaseElementData(
     Rml::DecoratorDataHandle handle) const {
-  delete reinterpret_cast<ParamShaderData *>(handle);
+  auto *data = reinterpret_cast<ParamShaderData *>(handle);
+  if (data->element)
+    g_hover_start_times.erase(data->element);
+  delete data;
 }
 
 void ParamShaderDecorator::RenderElement(
     Rml::Element *element,
     Rml::DecoratorDataHandle handle) const {
   auto *data = reinterpret_cast<ParamShaderData *>(handle);
+
+  // Start with per-instance static uniforms
+  g_current_instance_uniforms = data->instance_uniforms;
+
+  // Decide _startTime: reset on hover, or continuous for data-shader-continuous elements
+  float now = static_cast<float>(Rml::GetSystemInterface()->GetElapsedTime());
+  Rml::String continuous_attr = element->GetAttribute("data-shader-continuous", Rml::String(""));
+  bool continuous = (continuous_attr == "true" || continuous_attr == "1");
+
+  if (continuous) {
+    // Fixed global start time — animation never resets on hover
+    static float global_start = now;
+    g_current_instance_uniforms["_startTime"] = Rml::Variant(global_start);
+  } else {
+    // Captured once per hover — animation resets on every hover
+    auto [it, inserted] = g_hover_start_times.try_emplace(element, now);
+    g_current_instance_uniforms["_startTime"] = Rml::Variant(it->second);
+  }
+
+  // Merge per-frame uniforms (set from Lua) on top
+  auto itu = g_frame_uniforms.find(element);
+  if (itu != g_frame_uniforms.end()) {
+    for (const auto &[kv, v] : itu->second)
+      g_current_instance_uniforms[kv] = v;
+  }
+
   data->geometry.Render(element->GetAbsoluteOffset(Rml::BoxArea::Border), {},
                          data->shader);
+
+  g_current_instance_uniforms.clear();
 }
 
 ParamShaderDecoratorInstancer::ParamShaderDecoratorInstancer() {
