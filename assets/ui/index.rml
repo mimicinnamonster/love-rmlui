@@ -26,11 +26,8 @@
         font-weight: bold;
         display: inline-block;
         border-width: 0px;
-      }
-
-      button:hover {
         color: black;
-        decorator: shader("assets/game/glass.glsl" 0.7);
+        decorator: shader("assets/ui/glass.glsl" 0.7);
       }
 
       button#hello-btn {

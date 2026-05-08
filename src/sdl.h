@@ -8,21 +8,21 @@
 // sdl_get_window() creates the window + both GL contexts on the first call,
 // returns the existing window on every subsequent call.  Pure SDL, no LOVE
 // or RmlUi dependencies.
+//
+// Two contexts are needed because LOVE and RmlUi operate independently.
+// Contexts are shared (SDL_GL_SHARE_WITH_CURRENT_CONTEXT) so texture objects
+// created in one context are accessible from the other.
 // ---------------------------------------------------------------------------
-SDL_Window *sdl_get_window(const char *title, int width, int height, Uint32 flags);
+SDL_Window *sdl_get_window(const char *title, int width, int height,
+                           Uint32 flags);
 
-// Context accessors (valid after sdl_get_window() succeeds).
+// Context accessors.
 SDL_GLContext sdl_get_love_context();
 SDL_GLContext sdl_get_rmlui_context();
-SDL_GLContext sdl_get_previous_context();
 
 // Context switching.
 void sdl_make_love_context_current();
 void sdl_make_rmlui_context_current();
-
-/// Restore whatever GL context was current before the most recent
-/// sdl_make_rmlui_context_current() call.  Lets the RmlUi translation unit
-/// switch back without knowing about Love's context.
 void sdl_restore_previous_context();
 
 /// Full-frame RmlUi overlay render:
@@ -45,8 +45,4 @@ void sdl_destroy_window();
 extern SDL_Window *g_window;
 extern SDL_GLContext g_love_gl_context;
 extern SDL_GLContext g_rmlui_gl_context;
-
-/// Saved by sdl_make_rmlui_context_current(), restored by
-/// sdl_restore_previous_context().  Visible so other TUs could peek if
-/// needed, but normal usage goes through the functions above.
 extern SDL_GLContext g_previous_gl_context;

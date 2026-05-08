@@ -11,13 +11,15 @@
 #include "love.h"
 #include "sdl.h"
 
+#include <chrono>
 #include <common/Variant.h>
 #include <common/runtime.h>
+#include <iostream>
 #include <modules/graphics/Graphics.h>
 #include <modules/love/love.h>
 #include <modules/window/Window.h>
-
-#include <iostream>
+#include <pthread.h>
+#include <thread>
 
 // Forward declaration for love:start() C function.
 static int l_love_run(lua_State *L);
@@ -105,6 +107,7 @@ void love_init_graphics(int width, int height) {
   // The context parameter is ignored by LOVE's OpenGL backend — it uses
   // whatever GL context is current when setMode is called.
   gfx->setMode(nullptr, width, height, width, height, true, true, 1);
+
   std::cout << "LOVE graphics initialised on our context." << std::endl;
 }
 
@@ -229,7 +232,6 @@ static int l_love_run(lua_State *L) {
                 love.graphics.present()
             end
 
-            if love.timer then love.timer.sleep(0.001) end
         end
     )lua");
   if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
@@ -246,7 +248,35 @@ static int l_love_run(lua_State *L) {
 
   // ---- 7. Event loop ----
   std::cout << "LOVE: Entering event loop." << std::endl;
+
+  // Request foreground UI scheduling quality of service.
+  // Without this, processes spawned without a TTY (e.g., via agent/daemon)
+  // may get reduced timer precision and CPU priority.
+  pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+
+  // Frame rate cap using sleep_for. macOS Metal ignores SDL_GL_SetSwapInterval
+  // and mach_wait_until has a CPU spin-wait, so we enforce timing via sleep.
+  constexpr double TARGET_FRAME_MS = 1000.0 / 60.0;
+  auto frame_start = std::chrono::steady_clock::now();
+
   while (true) {
+    // Sleep until it's time for the next frame
+    auto now = std::chrono::steady_clock::now();
+    double elapsed_ms = std::chrono::duration<double, std::milli>(
+        now - frame_start).count();
+    double remaining_ms = TARGET_FRAME_MS - elapsed_ms;
+    if (remaining_ms > 0.5) {
+      std::this_thread::sleep_for(
+          std::chrono::duration<double, std::milli>(remaining_ms - 0.5));
+    }
+    // Advance frame start by exactly one frame duration (drift-tolerant)
+    if (elapsed_ms < TARGET_FRAME_MS) {
+      frame_start += std::chrono::nanoseconds(
+          static_cast<int64_t>(TARGET_FRAME_MS * 1e6));
+    } else {
+      frame_start = std::chrono::steady_clock::now();
+    }
+
     lua_pushvalue(L, -1);
     if (lua_pcall(L, 0, 2, 0) != LUA_OK) {
       std::cerr << "Event loop error: " << lua_tostring(L, -1) << std::endl;
