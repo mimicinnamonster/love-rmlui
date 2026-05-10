@@ -134,6 +134,7 @@ add_executable(love_rmlui
     src/main.cpp
     src/lua.cpp
     src/love.cpp
+    src/hotreload.cpp
     src/sdl.cpp
     src/rmlui.cpp
     "${rmlui_SOURCE_DIR}/Backends/RmlUi_Renderer_GL3.cpp"

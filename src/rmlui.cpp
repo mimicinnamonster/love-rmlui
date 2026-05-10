@@ -11,6 +11,7 @@
 #include <chrono>
 #include <iostream>
 #include <lua.h>
+#include <string>
 #include <unordered_map>
 
 #include <common/runtime.h>
@@ -88,7 +89,15 @@ static int l_rmlui_with_love(lua_State *L) {
         if (gfx)
           gfx->flushBatchedDraws();
 
-        sdl_render_rmlui_frame();
+        // Pass the actual frame delta to RmlUi instead of hardcoded 0.016f.
+        // The Lua event loop closure stores love.timer.step() result before
+        // calling love.graphics.present().
+        lua_getglobal(L_, "_love_frame_dt");
+        float dt = (float)lua_tonumber(L_, -1);
+        lua_pop(L_, 1);
+        if (dt <= 0.0f) dt = 0.016f;
+
+        sdl_render_rmlui_frame(dt);
 
         lua_getglobal(L_, "love");
         lua_getfield(L_, -1, "graphics");
@@ -453,6 +462,41 @@ void RmlUi::Init(int width, int height, lua_State *L) {
   // Push the RmlUi context as the "rmlui" global.
   Rml::Lua::LuaType<Rml::Context>::push(L, context, false);
   lua_setglobal(L, "rmlui");
+
+  // Install proxy to auto-watch documents loaded via rmlui:LoadDocument.
+  // This runs before user code, so the proxy is active when the user
+  // calls rmlui:LoadDocument() at the top level of their main.lua.
+#ifndef NDEBUG
+  luaL_loadstring(L, R"lua(
+    do
+      local _ctx = rmlui
+      local _proxy = setmetatable({}, {
+        __index = function(t, k)
+          if k == "LoadDocument" then
+            return function(_, path)
+              if _love_add_watch then
+                _love_add_watch(path)
+              end
+              return _ctx:LoadDocument(path)
+            end
+          end
+          return _ctx[k]
+        end,
+        __newindex = function(t, k, v)
+          _ctx[k] = v
+        end
+      })
+      rmlui = _proxy
+    end
+  )lua");
+  if (lua_pcall(L, 0, 0, 0) != 0) {
+    std::cerr << "rmlui proxy error: " << lua_tostring(L, -1) << std::endl;
+    lua_pop(L, 1);
+  }
+#endif
+
+  // Create the FPS counter overlay (top-left corner).
+  InitFpsOverlay();
 }
 
 RmlUi::~RmlUi() {
@@ -462,6 +506,49 @@ RmlUi::~RmlUi() {
     glDeleteVertexArrays(1, &bg_vao);
   if (bg_vbo)
     glDeleteBuffers(1, &bg_vbo);
+}
+
+void RmlUi::InitFpsOverlay() {
+  if (!context) return;
+  // Load the FPS overlay from an inline RML string.
+  const Rml::String fps_rml = R"(<rml>
+<head>
+  <style>
+    #fps-label {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      font-size: 11px;
+      color: #00ff00;
+      z-index: 100000;
+      pointer-events: none;
+      font-family: Arial;
+      opacity: 0.7;
+    }
+  </style>
+</head>
+<body>
+  <label id="fps-label">FPS: --</label>
+</body>
+</rml>)";
+
+  fps_document = context->LoadDocumentFromMemory(fps_rml);
+  if (fps_document) {
+    fps_document->Show();
+    std::cout << "FPS overlay created." << std::endl;
+  } else {
+    std::cerr << "Failed to create FPS overlay." << std::endl;
+  }
+}
+
+void RmlUi::UpdateFpsOverlay(int fps) {
+  if (!fps_document) return;
+  Rml::Element *label = fps_document->GetElementById("fps-label");
+  if (!label) return;
+  if (fps > 0)
+    label->SetInnerRML("FPS: " + std::to_string(fps));
+  else
+    label->SetInnerRML("FPS: --");
 }
 
 void RmlUi::SetBackgroundTexture(unsigned int tex_id, int screen_w, int screen_h) {
@@ -495,6 +582,18 @@ void RmlUi::Render() {
     context->Render();
     renderer->EndFrame();
   }
+}
+
+double RmlUi::GetNextUpdateDelay() const {
+  if (context)
+    return context->GetNextUpdateDelay();
+  return 0.0;
+}
+
+bool RmlUi::IsMouseInteracting() const {
+  if (context)
+    return context->IsMouseInteracting();
+  return false;
 }
 
 double RmlUi::GetElapsedTime() {

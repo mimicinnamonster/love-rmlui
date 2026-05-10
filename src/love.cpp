@@ -9,6 +9,7 @@
 #undef private
 
 #include "love.h"
+#include "rmlui.h"
 #include "sdl.h"
 
 #include <chrono>
@@ -21,8 +22,67 @@
 #include <pthread.h>
 #include <thread>
 
+#include "hotreload.h"
+
 // Forward declaration for love:start() C function.
 static int l_love_run(lua_State *L);
+
+#ifndef NDEBUG
+static int l_love_add_watch(lua_State *L) {
+  const char *path = luaL_checkstring(L, 1);
+  g_file_watcher.watch(path);
+  return 0;
+}
+
+static int l_love_on_file_changed(lua_State *L) {
+  const char *path = luaL_checkstring(L, 1);
+
+  const char *dot = strrchr(path, '.');
+  if (dot && strcmp(dot, ".lua") == 0) {
+    int status = luaL_loadfile(L, path);
+    if (status == LUA_OK) {
+      if (lua_pcall(L, 0, 0, 0) == LUA_OK) {
+        std::cout << "\xF0\x9F\x94\x84 " << path << std::endl;
+      } else {
+        std::cerr << "\xE2\x9D\x8C " << path << ": " << lua_tostring(L, -1) << std::endl;
+        lua_pop(L, 1);
+      }
+    } else {
+      std::cerr << "\xE2\x9D\x8C " << path << ": " << lua_tostring(L, -1) << std::endl;
+      lua_pop(L, 1);
+    }
+    return 0;
+  }
+
+  lua_getglobal(L, "_love_reload_file");
+  if (lua_isfunction(L, -1)) {
+    lua_pushstring(L, path);
+    if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+      std::cerr << "_love_reload_file error: " << lua_tostring(L, -1) << std::endl;
+      lua_pop(L, 1);
+    }
+  } else {
+    lua_pop(L, 1);
+  }
+  return 0;
+}
+#else
+static int l_love_add_watch(lua_State *L) { (void)L; return 0; }
+static int l_love_on_file_changed(lua_State *L) { (void)L; return 0; }
+#endif
+
+// Activity signaling
+// Lua code (love.update / love.draw) calls _love_mark_active() to tell the
+// C++ event loop "something is animating, keep framerate high".
+// This is the PRIMARY mechanism for Lua-side activity signaling — it is
+// faster and more reliable than setting Lua globals.
+static bool g_love_activity_flag = false;
+
+static int l_love_mark_active(lua_State *L) {
+  (void)L;
+  g_love_activity_flag = true;
+  return 0;
+}
 
 static int l_love_require(lua_State *L) {
   luaopen_love(L);
@@ -131,18 +191,26 @@ void love_register_lua_functions(lua_State *L) {
   lua_pushcfunction(L, l_love_init_graphics);
   lua_setglobal(L, "_love_init_graphics");
 
+  lua_pushcfunction(L, l_love_mark_active);
+  lua_setglobal(L, "_love_mark_active");
+
+  lua_pushcfunction(L, l_love_add_watch);
+  lua_setglobal(L, "_love_add_watch");
+
+  lua_pushcfunction(L, l_love_on_file_changed);
+  lua_setglobal(L, "_love_on_file_changed");
+
   std::cout << "LOVE Lua functions registered (_love_adopt_window, "
-               "_love_init_graphics)."
+               "_love_init_graphics, _love_mark_active, "
+               "_love_add_watch, _love_on_file_changed)."
             << std::endl;
 }
 
-// ---------------------------------------------------------------------------
 // love:run_loop()
-// ---------------------------------------------------------------------------
 static int l_love_run(lua_State *L) {
   std::cout << "LOVE: Starting boot + event loop..." << std::endl;
 
-  // ---- 1. arg table ----
+  // arg table
   lua_newtable(L);
   lua_pushstring(L, "love");
   lua_rawseti(L, -2, 0);
@@ -155,7 +223,7 @@ static int l_love_run(lua_State *L) {
   lua_rawseti(L, -2, 3);
   lua_setglobal(L, "arg");
 
-  // ---- 2. cache "main" to prevent reload ----
+  // cache "main" to prevent reload
   lua_getglobal(L, "package");
   lua_getfield(L, -1, "loaded");
   lua_pushstring(L, "main");
@@ -163,13 +231,13 @@ static int l_love_run(lua_State *L) {
   lua_settable(L, -3);
   lua_pop(L, 2);
 
-  // ---- 3. require love.boot ----
+  // require love.boot
   lua_getglobal(L, "require");
   lua_pushstring(L, "love.boot");
   lua_call(L, 1, 1);
   lua_pop(L, 1);
 
-  // ---- 4. love.boot() ----
+  // love.boot()
   lua_getglobal(L, "love");
   lua_getfield(L, -1, "boot");
   if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
@@ -178,7 +246,7 @@ static int l_love_run(lua_State *L) {
     return 0;
   }
 
-  // ---- 5. love.init() ----
+  // love.init()
   lua_getfield(L, -1, "init");
   if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
     std::cerr << "love.init() error: " << lua_tostring(L, -1) << std::endl;
@@ -189,11 +257,39 @@ static int l_love_run(lua_State *L) {
 
   std::cout << "LOVE: Initialisation complete." << std::endl;
 
-  // ---- 6. Boot-time Lua initialisation ----
+  // Boot-time Lua initialisation
   // Call rmlui_init() to ensure RmlUi is ready, then love.load().
   // Document loading is the user's responsibility in main.lua via
   // rmlui:load(path).
   luaL_loadstring(L, R"lua(
+        -- ── Hot-reload auto-watch setup ──
+        -- ── Auto-watch files loaded via require ──
+        if _love_add_watch then
+            do
+                -- LOVE's virtual filesystem paths (e.g. "love2d-community/main.lua")
+                -- are relative to the game directory.  Resolve to an OS path so
+                -- the FileWatcher can monitor the real file.
+                local _game_dir = love.filesystem and love.filesystem.getSource()
+                local _orig = package.searchers[2]
+                package.searchers[2] = function(name)
+                    local loader = _orig(name)
+                    if type(loader) == "function" then
+                        local info = debug.getinfo(loader, "S")
+                        if info and info.source then
+                            local path = info.source:match("^@(.+)")
+                            if path and path:sub(1,1) ~= "/" then
+                                path = _game_dir .. "/" .. path
+                            end
+                            if path then
+                                _love_add_watch(path)
+                            end
+                        end
+                    end
+                    return loader
+                end
+            end
+        end
+
         -- love.load is the user-defined game loader (set by example-browser).
         -- Use rmlui:load(path) inside love.load to load RmlUi documents.
         if love.load then
@@ -206,6 +302,9 @@ static int l_love_run(lua_State *L) {
 
         -- Return the event loop closure (same logic as standard love.run).
         return function()
+            -- Event counter for idle detection.
+            local _evt_cnt = 0
+
             -- Process events.
             if love.event then
                 love.event.pump()
@@ -216,11 +315,18 @@ static int l_love_run(lua_State *L) {
                         end
                     end
                     love.handlers[name](a, b, c, d, e, f, g, h)
+                    _evt_cnt = _evt_cnt + 1
                 end
             end
 
+            -- Expose for C++ idle detection.
+            _love_has_events = _evt_cnt > 0
+
             -- Update dt.
             local dt = love.timer and love.timer.step() or 0
+
+            -- Expose dt for the present hook (C++ sdl_render_rmlui_frame).
+            _love_frame_dt = dt
 
             -- Call update and draw.
             if love.update then love.update(dt) end
@@ -246,37 +352,80 @@ static int l_love_run(lua_State *L) {
     return 0;
   }
 
-  // ---- 7. Event loop ----
+  // ---- 7. Event loop with dynamic framerate and idle detection ----
   std::cout << "LOVE: Entering event loop." << std::endl;
 
   // Request foreground UI scheduling quality of service.
-  // Without this, processes spawned without a TTY (e.g., via agent/daemon)
-  // may get reduced timer precision and CPU priority.
   pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
 
-  // Frame rate cap using sleep_for. macOS Metal ignores SDL_GL_SetSwapInterval
-  // and mach_wait_until has a CPU spin-wait, so we enforce timing via sleep.
-  constexpr double TARGET_FRAME_MS = 1000.0 / 60.0;
-  auto frame_start = std::chrono::steady_clock::now();
+  // Frame-rate targets (configurable from Lua via _love_active_fps / _love_idle_fps):
+  //   - Active: ~60 fps  (16.67 ms per frame) while user interacts or animations run
+  //   - Idle:   ~2 fps   (500 ms per frame) when nothing is changing
+  //   - Lua can override by setting _love_keep_active = true to stay at 60 fps
+  constexpr double DEFAULT_ACTIVE_FRAME_MS = 1000.0 / 60.0;
+  constexpr double DEFAULT_IDLE_FRAME_MS   = 1000.0 / 2.0;
+  constexpr double IDLE_THRESHOLD_MS       = 1500.0; // seconds of silence before drop
+
+  // Cache Lua configurable values (read once after boot, then each frame).
+  // Users set:  _love_active_fps = 144  /  _love_idle_fps = 1  in love.load()
+  auto get_lua_fps = [&](const char *key, double default_ms) -> double {
+    lua_getglobal(L, key);
+    if (lua_isnumber(L, -1)) {
+      double fps = lua_tonumber(L, -1);
+      lua_pop(L, 1);
+      return (fps > 0.0) ? (1000.0 / fps) : default_ms;
+    }
+    lua_pop(L, 1);
+    return default_ms;
+  };
+
+  double active_frame_ms = get_lua_fps("_love_active_fps", DEFAULT_ACTIVE_FRAME_MS);
+  double idle_frame_ms   = get_lua_fps("_love_idle_fps",   DEFAULT_IDLE_FRAME_MS);
+  double target_frame_ms = active_frame_ms;
+
+  auto last_activity = std::chrono::steady_clock::now();
+  auto last_frame    = std::chrono::steady_clock::now();
 
   while (true) {
-    // Sleep until it's time for the next frame
-    auto now = std::chrono::steady_clock::now();
-    double elapsed_ms = std::chrono::duration<double, std::milli>(
-        now - frame_start).count();
-    double remaining_ms = TARGET_FRAME_MS - elapsed_ms;
-    if (remaining_ms > 0.5) {
-      std::this_thread::sleep_for(
-          std::chrono::duration<double, std::milli>(remaining_ms - 0.5));
-    }
-    // Advance frame start by exactly one frame duration (drift-tolerant)
-    if (elapsed_ms < TARGET_FRAME_MS) {
-      frame_start += std::chrono::nanoseconds(
-          static_cast<int64_t>(TARGET_FRAME_MS * 1e6));
-    } else {
-      frame_start = std::chrono::steady_clock::now();
+    // Sleep until next frame
+    {
+      auto now = std::chrono::steady_clock::now();
+      double elapsed_ms = std::chrono::duration<double, std::milli>(now - last_frame).count();
+      double remaining_ms = target_frame_ms - elapsed_ms;
+
+      if (remaining_ms > 0.5) {
+        if (target_frame_ms >= idle_frame_ms * 0.5) {
+          // Idle-ish: use SDL_WaitEventTimeout so any input wakes us instantly
+          sdl_wait_for_event_timeout(static_cast<int>(remaining_ms - 0.5));
+        } else {
+          // Active: plain sleep
+          std::this_thread::sleep_for(
+              std::chrono::duration<double, std::milli>(remaining_ms - 0.5));
+        }
+      }
+
+      // Frame start tracking.
+      // In active mode (high fps) we use drift-tolerant advancement so the
+      // 60 fps cadence stays stable even when sleep_for wakes up slightly
+      // late.  In idle mode we simply reset to now since cadence doesn't
+      // matter and SDL_WaitEventTimeout may return early on input.
+      now = std::chrono::steady_clock::now();
+      elapsed_ms = std::chrono::duration<double, std::milli>(now - last_frame).count();
+      if (target_frame_ms < idle_frame_ms * 0.5) {
+        // Active mode — drift-tolerant
+        if (elapsed_ms < target_frame_ms) {
+          last_frame += std::chrono::nanoseconds(
+              static_cast<int64_t>(target_frame_ms * 1e6));
+        } else {
+          last_frame = now;
+        }
+      } else {
+        // Idle mode — just reset to now (avoids drift after early wake)
+        last_frame = now;
+      }
     }
 
+    // ── 7b. Run the Lua event closure ─────────────────────────────────────
     lua_pushvalue(L, -1);
     if (lua_pcall(L, 0, 2, 0) != LUA_OK) {
       std::cerr << "Event loop error: " << lua_tostring(L, -1) << std::endl;
@@ -289,6 +438,95 @@ static int l_love_run(lua_State *L) {
       break;
     }
     lua_pop(L, 2);
+
+    // FPS counter (running average, updated once per second)
+    {
+      static int fps_frame_count = 0;
+      static auto fps_timer = std::chrono::steady_clock::now();
+      static int fps_current = 0;
+
+      fps_frame_count++;
+      auto fps_now = std::chrono::steady_clock::now();
+      double fps_elapsed = std::chrono::duration<double>(fps_now - fps_timer).count();
+      if (fps_elapsed >= 1.0) {
+        fps_current = static_cast<int>(fps_frame_count / fps_elapsed);
+        fps_frame_count = 0;
+        fps_timer = fps_now;
+      }
+
+      RmlUi::Get().UpdateFpsOverlay(fps_current);
+    }
+
+    // ── Hot reload ───────────────────────────────────────────────────
+    //
+#ifndef NDEBUG
+    {
+      std::string changed_path;
+      while (g_file_watcher.poll(changed_path)) {
+        lua_getglobal(L, "_love_on_file_changed");
+        lua_pushstring(L, changed_path.c_str());
+        if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+          std::cerr << "_love_on_file_changed: " << lua_tostring(L, -1)
+                    << std::endl;
+          lua_pop(L, 1);
+        }
+      }
+    }
+#endif
+
+    // Determine if anything is active (idle detection)
+    //
+    // Multiple signals feed into idle detection — any one can keep the
+    // framerate at its active target or wake the app back up:
+    //
+    //   Source               | Mechanism                         | Coverage
+    //   ---------------------|-----------------------------------|---------
+    //   User input           | _love_has_events (set by closure) | Mouse, keyboard, touch, etc.
+    //   Lua game code        | g_love_activity_flag              | _love_mark_active() called in love.update/draw
+    //   Lua manual override  | _love_keep_active global          | Set to true for unconditional 60 fps
+    //   RmlUi CSS animations | context->GetNextUpdateDelay()==0  | CSS transitions, keyframes, smooth-scroll
+    //   Unpumped SDL events  | sdl_has_pending_events()          | Input arriving between pump calls
+
+    // 1. Lua-side signals
+    lua_getglobal(L, "_love_has_events");
+    bool had_events = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+
+    lua_getglobal(L, "_love_keep_active");
+    bool keep_active = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+
+    // 2. C-side signals (faster path, avoids Lua lookup)
+    bool activity_ping = g_love_activity_flag;
+    g_love_activity_flag = false;  // consume
+
+    // 3. RmlUi signals — GetNextUpdateDelay() returns 0 when CSS
+    //    animations/transitions are actively running (the context itself
+    //    calls RequestNextUpdate(0) during animation playback).  Once all
+    //    animations complete it returns a very large value and we can idle.
+    double rmlui_delay = RmlUi::Get().GetNextUpdateDelay();
+    bool rmlui_animating = (rmlui_delay >= 0.0 && rmlui_delay < 100.0);
+
+    // 4. SDL signals
+    bool pending_events = sdl_has_pending_events();
+
+    bool is_active = had_events || keep_active || activity_ping
+                  || rmlui_animating
+                  || pending_events;
+
+    auto now = std::chrono::steady_clock::now();
+    if (is_active) {
+      last_activity = now;
+      target_frame_ms = active_frame_ms;
+    } else {
+      double idle_ms = std::chrono::duration<double, std::milli>(now - last_activity).count();
+      if (idle_ms > IDLE_THRESHOLD_MS) {
+        target_frame_ms = idle_frame_ms;
+      } else {
+        // Not idle long enough yet — keep running at full rate
+        target_frame_ms = active_frame_ms;
+      }
+    }
   }
 
   lua_pop(L, 1);
