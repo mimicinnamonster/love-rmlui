@@ -470,6 +470,7 @@ void RmlUi::Init(int width, int height, lua_State *L) {
   luaL_loadstring(L, R"lua(
     do
       local _ctx = rmlui
+      local _rmlui_docs = {}
       local _proxy = setmetatable({}, {
         __index = function(t, k)
           if k == "LoadDocument" then
@@ -477,7 +478,11 @@ void RmlUi::Init(int width, int height, lua_State *L) {
               if _love_add_watch then
                 _love_add_watch(path)
               end
-              return _ctx:LoadDocument(path)
+              local doc = _ctx:LoadDocument(path)
+              if doc then
+                _rmlui_docs[path] = doc
+              end
+              return doc
             end
           end
           return _ctx[k]
@@ -487,6 +492,27 @@ void RmlUi::Init(int width, int height, lua_State *L) {
         end
       })
       rmlui = _proxy
+
+      -- Default reload handler for RML/RCSS files
+      if _love_on_file_changed and not _love_reload_file then
+        _love_reload_file = function(path)
+          if path:match("%.rml$") or path:match("%.rcss$") then
+            local doc = _rmlui_docs[path]
+            if doc then
+              doc:Close()
+              _rmlui_docs[path] = nil
+            end
+            local new_doc = _ctx:LoadDocument(path)
+            if new_doc then
+              _rmlui_docs[path] = new_doc
+              new_doc:Show()
+              print("RELOADED RML:", path)
+            else
+              print("RELOAD FAILED:", path)
+            end
+          end
+        end
+      end
     end
   )lua");
   if (lua_pcall(L, 0, 0, 0) != 0) {

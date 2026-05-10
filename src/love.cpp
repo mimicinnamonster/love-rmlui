@@ -35,38 +35,15 @@ static int l_love_add_watch(lua_State *L) {
 }
 
 static int l_love_on_file_changed(lua_State *L) {
+  // Generic bridge: notify Lua that a file changed.
+  // Checks for _love_reload_file(path) and calls it if defined.
   const char *path = luaL_checkstring(L, 1);
 
-  const char *dot = strrchr(path, '.');
-  int is_lua = (dot && strcmp(dot, ".lua") == 0);
-
-  // Auto-dofile .lua files that are in the project's game/ directory.
-  // Library files (love2d-community/, etc.) are detected but NOT auto-
-  // reloaded — they go to _love_reload_file so the user can decide.
-  int is_game_file = (strstr(path, "/game/") != nullptr);
-
-  if (is_lua && is_game_file) {
-    int status = luaL_loadfile(L, path);
-    if (status == LUA_OK) {
-      if (lua_pcall(L, 0, 0, 0) == LUA_OK) {
-        std::cout << "\xF0\x9F\x94\x84 " << path << std::endl;
-      } else {
-        std::cerr << "\xE2\x9D\x8C " << path << ": " << lua_tostring(L, -1) << std::endl;
-        lua_pop(L, 1);
-      }
-    } else {
-      std::cerr << "\xE2\x9D\x8C " << path << ": " << lua_tostring(L, -1) << std::endl;
-      lua_pop(L, 1);
-    }
-    return 0;
-  }
-
-  // All other files → delegate to user-defined handler
   lua_getglobal(L, "_love_reload_file");
   if (lua_isfunction(L, -1)) {
     lua_pushstring(L, path);
     if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
-      std::cerr << "_love_reload_file error: " << lua_tostring(L, -1) << std::endl;
+      std::cerr << "_love_reload_file: " << lua_tostring(L, -1) << std::endl;
       lua_pop(L, 1);
     }
   } else {
@@ -209,6 +186,37 @@ void love_register_lua_functions(lua_State *L) {
   lua_pushcfunction(L, l_love_on_file_changed);
   lua_setglobal(L, "_love_on_file_changed");
 
+  // ── Generic searcher hook: auto-watch all require'd files ───────────
+  // Any subsystem can use require(), so this lives in the core.
+  // If a subsystem uses virtual paths (e.g. LOVE's filesystem), it should
+  // register a _love_resolve_path(path) function to convert them.
+  luaL_loadstring(L, R"lua(
+    if _love_add_watch then
+      local _orig = package.searchers[2]
+      package.searchers[2] = function(name)
+        local loader = _orig(name)
+        if type(loader) == "function" then
+          local info = debug.getinfo(loader, "S")
+          if info and info.source then
+            local path = info.source:match("^@(.+)")
+            if path then
+              if _love_resolve_path then
+                local resolved = _love_resolve_path(path)
+                if resolved then path = resolved end
+              end
+              _love_add_watch(path)
+            end
+          end
+        end
+        return loader
+      end
+    end
+  )lua");
+  if (lua_pcall(L, 0, 0, 0) != 0) {
+    std::cerr << "searcher hook error: " << lua_tostring(L, -1) << std::endl;
+    lua_pop(L, 1);
+  }
+
   std::cout << "LOVE Lua functions registered (_love_adopt_window, "
                "_love_init_graphics, _love_mark_active, "
                "_love_add_watch, _love_on_file_changed)."
@@ -271,34 +279,6 @@ static int l_love_run(lua_State *L) {
   // Document loading is the user's responsibility in main.lua via
   // rmlui:load(path).
   luaL_loadstring(L, R"lua(
-        -- ── Hot-reload auto-watch setup ──
-        -- ── Auto-watch files loaded via require ──
-        if _love_add_watch then
-            do
-                -- LOVE's virtual filesystem paths (e.g. "love2d-community/main.lua")
-                -- are relative to the game directory.  Resolve to an OS path so
-                -- the FileWatcher can monitor the real file.
-                local _game_dir = love.filesystem and love.filesystem.getSource()
-                local _orig = package.searchers[2]
-                package.searchers[2] = function(name)
-                    local loader = _orig(name)
-                    if type(loader) == "function" then
-                        local info = debug.getinfo(loader, "S")
-                        if info and info.source then
-                            local path = info.source:match("^@(.+)")
-                            if path and path:sub(1,1) ~= "/" then
-                                path = _game_dir .. "/" .. path
-                            end
-                            if path then
-                                _love_add_watch(path)
-                            end
-                        end
-                    end
-                    return loader
-                end
-            end
-        end
-
         -- love.load is the user-defined game loader (set by example-browser).
         -- Use rmlui:load(path) inside love.load to load RmlUi documents.
         if love.load then
