@@ -272,6 +272,20 @@ static int l_love_run(lua_State *L) {
   }
   lua_pop(L, 1);
 
+  // Register LOVE's virtual path resolver for the generic searcher hook.
+  // LOVE's filesystem returns relative paths ("love2d-community/main.lua")
+  // that need the game directory prepended to become real OS paths.
+  luaL_loadstring(L, R"lua(
+    if love and love.filesystem and love.filesystem.getSource then
+      local _src = love.filesystem.getSource()
+      _love_resolve_path = function(path)
+        if path:sub(1,1) == "/" then return path end
+        return _src .. "/" .. path
+      end
+    end
+  )lua");
+  lua_pcall(L, 0, 0, 0);
+
   std::cout << "LOVE: Initialisation complete." << std::endl;
 
   // Boot-time Lua initialisation
