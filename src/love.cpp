@@ -38,7 +38,14 @@ static int l_love_on_file_changed(lua_State *L) {
   const char *path = luaL_checkstring(L, 1);
 
   const char *dot = strrchr(path, '.');
-  if (dot && strcmp(dot, ".lua") == 0) {
+  int is_lua = (dot && strcmp(dot, ".lua") == 0);
+
+  // Auto-dofile .lua files that are in the project's game/ directory.
+  // Library files (love2d-community/, etc.) are detected but NOT auto-
+  // reloaded — they go to _love_reload_file so the user can decide.
+  int is_game_file = (strstr(path, "/game/") != nullptr);
+
+  if (is_lua && is_game_file) {
     int status = luaL_loadfile(L, path);
     if (status == LUA_OK) {
       if (lua_pcall(L, 0, 0, 0) == LUA_OK) {
@@ -54,6 +61,7 @@ static int l_love_on_file_changed(lua_State *L) {
     return 0;
   }
 
+  // All other files → delegate to user-defined handler
   lua_getglobal(L, "_love_reload_file");
   if (lua_isfunction(L, -1)) {
     lua_pushstring(L, path);
@@ -63,6 +71,7 @@ static int l_love_on_file_changed(lua_State *L) {
     }
   } else {
     lua_pop(L, 1);
+    std::cout << "\xF0\x9F\x94\x84 " << path << std::endl;
   }
   return 0;
 }
