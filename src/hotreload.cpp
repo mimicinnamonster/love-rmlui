@@ -104,6 +104,9 @@ void FileWatcher::threadLoop() {
         perror("FileWatcher: kqueue");
         return;
     }
+    // Ensure the kqueue fd is closed on exec so the restarted process
+    // doesn't inherit a stale fd.
+    fcntl(kq, F_SETFD, FD_CLOEXEC);
 
     while (running_) {
         // ── Process pending watch/unwatch operations ──
@@ -113,6 +116,8 @@ void FileWatcher::threadLoop() {
                 if (fd_by_abs_.count(pw.abs) && fd_by_abs_[pw.abs] >= 0)
                     continue;
                 int fd = ::open(pw.abs.c_str(), O_EVTONLY);
+                if (fd >= 0)
+                    fcntl(fd, F_SETFD, FD_CLOEXEC);
                 if (fd < 0) {
                     fd_by_abs_[pw.abs]  = -1;
                     abs_to_rel_[pw.abs] = pw.rel;
@@ -149,6 +154,8 @@ void FileWatcher::threadLoop() {
         for (auto& [abs, fd] : fd_by_abs_) {
             if (fd >= 0) continue;
             int new_fd = ::open(abs.c_str(), O_EVTONLY);
+            if (new_fd >= 0)
+                fcntl(new_fd, F_SETFD, FD_CLOEXEC);
             if (new_fd >= 0) {
                 struct kevent ev;
                 EV_SET(&ev, new_fd, EVFILT_VNODE,

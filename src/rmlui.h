@@ -28,9 +28,36 @@ public:
   // Pass captured background to seed RmlUi's layer 0 before UI renders.
   void SetBackgroundTexture(unsigned int tex_id, int screen_w, int screen_h);
 
+  // Query idle / animation state from RmlUi context.
+  // Returns delay until next required update (0 = animate now, large value = idle).
+  double GetNextUpdateDelay() const;
+  // Returns true if the mouse is currently over an RmlUi element.
+  bool IsMouseInteracting() const;
+
+  // Create a tiny HUD overlay for the FPS counter (top-left corner).
+  void InitFpsOverlay();
+  // Update the FPS label text — call once per frame from the event loop.
+  // Pass 0 to hide it, or the current frames-per-second value.
+  void UpdateFpsOverlay(int fps);
+
+  // Clean shutdown so the app can be re-initialised (hot restart).
+  // Destroys the context and renderer, resets the FPS overlay pointer.
+  void Shutdown();
+
+  // Lightweight cleanup for in-process restart.  Removes the context and
+  // renderer but does NOT call Rml::Shutdown() so decorator instancer
+  // registrations survive across cycles.
+  void PrepareForRestart();
+
   // SystemInterface overrides
   double GetElapsedTime() override;
   void SetMouseCursor(const Rml::String &cursor_name) override;
+
+  // Poll the current mouse position from SDL and forward it to the RmlUi
+  // context.  Called every frame from sdl_render_rmlui_frame to ensure
+  // the context always has the latest mouse state (bypassing LOVE's event
+  // system which may not generate mousemoved events reliably).
+  void UpdateMousePosition();
 
 private:
   RmlUi() = default;
@@ -56,6 +83,15 @@ private:
   // Fullscreen quad VAO for the background
   unsigned int bg_vao = 0;
   unsigned bg_vbo = 0;
+
+  // FPS overlay document (created once from inline RML)
+  Rml::ElementDocument *fps_document = nullptr;
+
+  bool shutdown_done_ = false;
+
+public:
+  // Expose the context for standalone rendering (no LOVE).
+  Rml::Context* GetContext() const { return context; }
 };
 
 /// Register the "rmlui" module preloader (package.preload["rmlui"]).

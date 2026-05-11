@@ -70,17 +70,23 @@ void main() {
 // ---------------------------------------------------------------------------
 static int l_rmlui_with_love(lua_State *L) {
   lua_getglobal(L, "love");
-
-  lua_getglobal(L, "love");
   lua_getfield(L, -1, "graphics");
 
   if (lua_istable(L, -1)) {
     lua_getfield(L, -1, "present");
     if (lua_isfunction(L, -1)) {
-      // Save original present
-      lua_pushvalue(L, -1);
-      lua_setfield(L, -3, "_orig_present");
+      // Only install the hook once — on hot-restart the present
+      // wrapper is already in place from the first cycle.
+      lua_getfield(L, -2, "_orig_present");
+      bool already_hooked = lua_isfunction(L, -1);
       lua_pop(L, 1);
+
+      if (!already_hooked) {
+        // Save original present
+        lua_pushvalue(L, -1);
+        lua_setfield(L, -3, "_orig_present");
+        lua_pop(L, 1);
+      }
 
       // Install wrapper
       lua_pushcfunction(L, [](lua_State *L_) -> int {
@@ -163,17 +169,11 @@ static int l_rmlui_with_love(lua_State *L) {
                 return _orig.mousereleased(x, y, b, t, c)
             end
         end
-        h.mousemoved = function(x, y, dx, dy, t)
+	    h.mousemoved = function(x, y, dx, dy, t)
             local rx = math.floor(x + 0.5)
             local ry = math.floor(y + 0.5)
-            -- RmlUi skips dispatching mousemove events when the mouse position
-            -- hasn't changed (mouse_moved check in Context::ProcessMouseMove).
-            -- Call ProcessMouseLeave first so mouse_active becomes false, which
-            -- forces mouse_moved = true even for duplicate coordinates, ensuring
-            -- the button's mousemove event listener fires and StopPropagation works.
             rmlui_love.stopped = false
             local ok = pcall(function()
-                rmlui:ProcessMouseLeave()
                 rmlui:ProcessMouseMove(rx, ry, 0)
             end)
             if not ok then print("rmlui mousemoved error")
@@ -187,7 +187,7 @@ static int l_rmlui_with_love(lua_State *L) {
         h.wheelmoved = function(x, y, px, py, dir)
             local rmlui_consumed = false
             local ok, err = pcall(function()
-                rmlui_consumed = not rmlui:ProcessMouseWheel(y, 0)
+                rmlui_consumed = rmlui:ProcessMouseWheel(y, 0)
             end)
             if not ok then print("rmlui wheelmoved error: " .. tostring(err)) end
             if not rmlui_consumed and _orig.wheelmoved then
@@ -199,7 +199,7 @@ static int l_rmlui_with_love(lua_State *L) {
             local ok, err = pcall(function()
                 local kid = love_key_to_rml(b)
                 if kid > 0 then
-                    rmlui_handled = not rmlui:ProcessKeyDown(kid, 0)
+                    rmlui_handled = rmlui:ProcessKeyDown(kid, 0)
                 end
             end)
             if not ok then print("rmlui keypressed error: " .. tostring(err)) end
@@ -212,7 +212,7 @@ static int l_rmlui_with_love(lua_State *L) {
             local ok, err = pcall(function()
                 local kid = love_key_to_rml(b)
                 if kid > 0 then
-                    rmlui_handled = not rmlui:ProcessKeyUp(kid, 0)
+                    rmlui_handled = rmlui:ProcessKeyUp(kid, 0)
                 end
             end)
             if not ok then print("rmlui keyreleased error: " .. tostring(err)) end
@@ -223,7 +223,7 @@ static int l_rmlui_with_love(lua_State *L) {
         h.textinput = function(t)
             local rmlui_consumed = false
             local ok, err = pcall(function()
-                rmlui_consumed = not rmlui:ProcessTextInput(t)
+                rmlui_consumed = rmlui:ProcessTextInput(t)
             end)
             if not ok then print("rmlui textinput error: " .. tostring(err)) end
             if not rmlui_consumed and _orig.textinput then
@@ -371,19 +371,36 @@ void rmlui_init(lua_State *L) {
 // RmlUi class implementation
 // ===========================================================================
 
+// GLAD / RmlGL3 should be initialized *once* per process.  Re-initializing
+// after Rml::Shutdown() causes gladLoaderLoadGL() to return 0 on macOS.
+// We cache this so hot-restart cycles skip RmlGL3::Initialize().
+static bool rmlgl3_initialized_ = false;
+
 void RmlUi::Init(int width, int height, lua_State *L) {
+  shutdown_done_ = false;
   screen_height = height;
-  Rml::String init_message;
-  if (!RmlGL3::Initialize(&init_message)) {
-    std::cerr << "Failed to initialize GL: " << init_message << std::endl;
-    return;
+
+  if (!rmlgl3_initialized_) {
+    Rml::String init_message;
+    if (!RmlGL3::Initialize(&init_message)) {
+      std::cerr << "Failed to initialize GL: " << init_message << std::endl;
+      return;
+    }
+    rmlgl3_initialized_ = true;
   }
 
-  renderer = new CustomRenderInterface();
-  Rml::SetRenderInterface(renderer);
+  if (!renderer) {
+    renderer = new CustomRenderInterface();
+    Rml::SetRenderInterface(renderer);
+    Rml::SetSystemInterface(this);
+  }
 
-  Rml::SetSystemInterface(this);
-  Rml::Initialise();
+  // Only call Rml::Initialise() once — it asserts on re-entry.
+  static bool rml_initialised = false;
+  if (!rml_initialised) {
+    rml_initialised = true;
+    Rml::Initialise();
+  }
 
   // Replace the built-in "shader" decorator with ours that supports
   // extra CSS properties (intensity, etc.) forwarded as GLSL uniforms.
@@ -392,7 +409,9 @@ void RmlUi::Init(int width, int height, lua_State *L) {
   Rml::Factory::RegisterDecoratorInstancer("shader",
                                            &param_shader_instancer);
 
-  context = Rml::CreateContext("main", Rml::Vector2i(width, height));
+  // Reuse existing context on hot-restart cycles, create on first boot.
+  if (!context)
+    context = Rml::CreateContext("main", Rml::Vector2i(width, height));
 
   // Load a font for RmlUi
   if (!Rml::LoadFontFace("/System/Library/Fonts/Supplemental/Arial.ttf")) {
@@ -485,34 +504,24 @@ void RmlUi::Init(int width, int height, lua_State *L) {
               return doc
             end
           end
-          return _ctx[k]
+          -- Wrap functions so self is always _ctx (the Context userdata),
+          -- not the proxy table.  RmlUi's Lua thunk uses check(L,1) to
+          -- extract the C++ pointer from the first argument — if that
+          -- argument is a table (the proxy) instead of a userdata the
+          -- thunk silently returns nil and the method does nothing.
+          local val = _ctx[k]
+          if type(val) == "function" then
+            return function(_, ...)
+              return val(_ctx, ...)
+            end
+          end
+          return val
         end,
         __newindex = function(t, k, v)
           _ctx[k] = v
         end
       })
       rmlui = _proxy
-
-      -- Default reload handler for RML/RCSS files
-      if _love_on_file_changed and not _love_reload_file then
-        _love_reload_file = function(path)
-          if path:match("%.rml$") or path:match("%.rcss$") then
-            local doc = _rmlui_docs[path]
-            if doc then
-              doc:Close()
-              _rmlui_docs[path] = nil
-            end
-            local new_doc = _ctx:LoadDocument(path)
-            if new_doc then
-              _rmlui_docs[path] = new_doc
-              new_doc:Show()
-              print("RELOADED RML:", path)
-            else
-              print("RELOAD FAILED:", path)
-            end
-          end
-        end
-      end
     end
   )lua");
   if (lua_pcall(L, 0, 0, 0) != 0) {
@@ -525,13 +534,68 @@ void RmlUi::Init(int width, int height, lua_State *L) {
   InitFpsOverlay();
 }
 
-RmlUi::~RmlUi() {
-  if (bg_program)
+void RmlUi::PrepareForRestart() {
+  shutdown_done_ = false;
+  if (fps_document) {
+    fps_document->Close();
+    fps_document = nullptr;
+  }
+  // Close all existing documents in the context so the re-loaded
+  // main.lua creates fresh ones (no duplicates).
+  if (context) {
+    while (context->GetNumDocuments() > 0) {
+      auto *doc = context->GetDocument(0);
+      if (doc) doc->Close();
+    }
+  }
+}
+
+void RmlUi::Shutdown() {
+  if (shutdown_done_)
+    return;
+  shutdown_done_ = true;
+
+  // Make the RmlUi GL context current so that renderer GL destructors
+  // (glDeleteProgram, ReleaseGeometry) work on the right context, even
+  // though the contexts are shared.
+  sdl_make_rmlui_context_current();
+
+  if (fps_document) {
+    fps_document->Close();
+    fps_document = nullptr;
+  }
+  if (context) {
+    Rml::RemoveContext(context->GetName());
+    context = nullptr;
+  }
+  Rml::Shutdown();
+  if (renderer) {
+    delete renderer;
+    renderer = nullptr;
+  }
+  if (bg_program) {
     glDeleteProgram(bg_program);
-  if (bg_vao)
+    bg_program = 0;
+  }
+  if (bg_vao) {
     glDeleteVertexArrays(1, &bg_vao);
-  if (bg_vbo)
+    bg_vao = 0;
+  }
+  if (bg_vbo) {
     glDeleteBuffers(1, &bg_vbo);
+    bg_vbo = 0;
+  }
+
+  g_frame_uniforms.clear();
+  g_hover_start_times.clear();
+  g_current_instance_uniforms.clear();
+
+  // Restore the previous context (usually LOVE) after cleanup.
+  sdl_restore_previous_context();
+}
+
+RmlUi::~RmlUi() {
+  Shutdown();
 }
 
 void RmlUi::InitFpsOverlay() {
@@ -591,6 +655,16 @@ void RmlUi::SetPanelViewport(int w, int h, int offset_x, int offset_y) {
       context->SetDimensions(Rml::Vector2i(w, h));
     }
   }
+}
+
+void RmlUi::UpdateMousePosition() {
+  if (!context) return;
+  float fx, fy;
+  Uint32 buttons = SDL_GetMouseState(&fx, &fy);
+  (void)buttons;
+  int rx = (int)(fx + 0.5f);
+  int ry = (int)(fy + 0.5f);
+  context->ProcessMouseMove(rx, ry, 0);
 }
 
 void RmlUi::Update(float dt) {

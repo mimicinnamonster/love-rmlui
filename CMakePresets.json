@@ -27,11 +27,15 @@
   "buildPresets": [
     {
       "name": "debug",
-      "configurePreset": "debug"
+      "configurePreset": "debug",
+      "jobs": 8,
+      "verbose": false
     },
     {
       "name": "release",
-      "configurePreset": "release"
+      "configurePreset": "release",
+      "jobs": 8,
+      "verbose": false
     }
   ],
   "testPresets": [

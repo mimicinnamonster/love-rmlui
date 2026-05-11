@@ -31,14 +31,14 @@ function love.load()
 			file:open("r")
 			contents = file:read(1000)
 			file:close()
-			
+
 			s, e, title = string.find(contents, "Example: ([%a%p ]-)[\r\n]")
 			if not title then title = "Untitled" end
-			
+
 			s, e, info = string.find(contents, "Description:\r?\n?(.-)]]")
 			if not info then info = "" end
 			info = info:gsub("\r", "")
-			
+
 			exf.list:add(title, v, info)
 		--end
 	end
@@ -76,8 +76,9 @@ function exf.update(dt)
 end
 
 function exf.draw()
+
 	-- Background: blue with faint moving checkerboard
-	love.graphics.setBackgroundColor(0.21, 0.67, 0.97)
+	-- love.graphics.setBackgroundColor(0.0, 0.3, 0.3)
 	if bgShader then
 		local w, h = love.graphics.getDimensions()
 		love.graphics.setShader(bgShader)

@@ -26,3 +26,7 @@ void love_init_graphics(int width, int height);
 /// (_love_adopt_window, _love_init_graphics).  Called from the
 /// "love" preloader so they're available when setMode is intercepted.
 void love_register_lua_functions(lua_State *L);
+
+/// Detach our SDL window from LOVE's window module so Lua GC doesn't
+/// destroy it during lua_close().  Call before lua_close on restart.
+void love_detach_window();

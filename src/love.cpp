@@ -35,21 +35,10 @@ static int l_love_add_watch(lua_State *L) {
 }
 
 static int l_love_on_file_changed(lua_State *L) {
-  // Generic bridge: notify Lua that a file changed.
-  // Checks for _love_reload_file(path) and calls it if defined.
   const char *path = luaL_checkstring(L, 1);
-
-  lua_getglobal(L, "_love_reload_file");
-  if (lua_isfunction(L, -1)) {
-    lua_pushstring(L, path);
-    if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
-      std::cerr << "_love_reload_file: " << lua_tostring(L, -1) << std::endl;
-      lua_pop(L, 1);
-    }
-  } else {
-    lua_pop(L, 1);
-    std::cout << "\xF0\x9F\x94\x84 " << path << std::endl;
-  }
+  std::cout << "\xF0\x9F\x94\x84 " << path << " — restarting\n";
+  lua_pushboolean(L, 1);
+  lua_setglobal(L, "_love_restart");
   return 0;
 }
 #else
@@ -121,7 +110,10 @@ void love_adopt_window() {
   }
 
   // Close LOVE's (non-existent) window — safe no-op when window == nullptr.
-  wnd->close();
+  // On hot-restart, wnd->window may already be our g_window, so skip close.
+  if (wnd->window != g_window) {
+    wnd->close();
+  }
 
   wnd->window = g_window;
   wnd->glcontext = g_love_gl_context;
@@ -139,6 +131,18 @@ void love_adopt_window() {
 
   std::cout << "LOVE adopted our SDL window (" << w << "x" << h << ")."
             << std::endl;
+}
+
+/// Detach our SDL window from LOVE's window module so that Lua GC
+/// (during lua_close) doesn't call SDL_DestroyWindow on it.
+void love_detach_window() {
+  auto *wnd = static_cast<love::window::sdl::Window *>(
+      love::Module::getInstance<love::window::Window>(love::Module::M_WINDOW));
+  if (wnd) {
+    wnd->window = nullptr;
+    wnd->glcontext = nullptr;
+    wnd->open = false;
+  }
 }
 
 void love_init_graphics(int width, int height) {
@@ -186,37 +190,6 @@ void love_register_lua_functions(lua_State *L) {
   lua_pushcfunction(L, l_love_on_file_changed);
   lua_setglobal(L, "_love_on_file_changed");
 
-  // ── Generic searcher hook: auto-watch all require'd files ───────────
-  // Any subsystem can use require(), so this lives in the core.
-  // If a subsystem uses virtual paths (e.g. LOVE's filesystem), it should
-  // register a _love_resolve_path(path) function to convert them.
-  luaL_loadstring(L, R"lua(
-    if _love_add_watch then
-      local _orig = package.searchers[2]
-      package.searchers[2] = function(name)
-        local loader = _orig(name)
-        if type(loader) == "function" then
-          local info = debug.getinfo(loader, "S")
-          if info and info.source then
-            local path = info.source:match("^@(.+)")
-            if path then
-              if _love_resolve_path then
-                local resolved = _love_resolve_path(path)
-                if resolved then path = resolved end
-              end
-              _love_add_watch(path)
-            end
-          end
-        end
-        return loader
-      end
-    end
-  )lua");
-  if (lua_pcall(L, 0, 0, 0) != 0) {
-    std::cerr << "searcher hook error: " << lua_tostring(L, -1) << std::endl;
-    lua_pop(L, 1);
-  }
-
   std::cout << "LOVE Lua functions registered (_love_adopt_window, "
                "_love_init_graphics, _love_mark_active, "
                "_love_add_watch, _love_on_file_changed)."
@@ -225,7 +198,15 @@ void love_register_lua_functions(lua_State *L) {
 
 // love:run_loop()
 static int l_love_run(lua_State *L) {
+  // Flag so main.cpp knows LOVE's event loop was entered.
+  lua_pushboolean(L, 1);
+  lua_setglobal(L, "_love_running");
+
   std::cout << "LOVE: Starting boot + event loop..." << std::endl;
+
+  // Make LOVE's GL context current — it may have been switched by RmlUi
+  // or left in an unknown state after restart.
+  sdl_make_love_context_current();
 
   // arg table
   lua_newtable(L);
@@ -286,10 +267,77 @@ static int l_love_run(lua_State *L) {
   )lua");
   lua_pcall(L, 0, 0, 0);
 
-  std::cout << "LOVE: Initialisation complete." << std::endl;
+  // ── Generic searcher hook: auto-watch all require'd files ────────
+  // Installed AFTER LOVE's filesystem searcher is in place (set up by
+  // love.boot/love.init), so _orig captures the right searcher.
+  luaL_loadstring(L, R"lua(
+    if _love_add_watch then
+      local _orig = package.searchers[2]
+      package.searchers[2] = function(name)
+        local loader = _orig(name)
+        if type(loader) == "function" then
+          local info = debug.getinfo(loader, "S")
+          if info and info.source then
+            local path = info.source:match("^@(.+)")
+            if path then
+              if _love_resolve_path then
+                local resolved = _love_resolve_path(path)
+                if resolved then path = resolved end
+              end
+              _love_add_watch(path)
+            end
+          end
+        end
+        return loader
+      end
+    end
+  )lua");
+  if (lua_pcall(L, 0, 0, 0) != 0) {
+    std::cerr << "searcher hook error: " << lua_tostring(L, -1) << std::endl;
+    lua_pop(L, 1);
+  }
 
-  // Boot-time Lua initialisation
-  // Call rmlui_init() to ensure RmlUi is ready, then love.load().
+    std::cout << "LOVE: Initialisation complete." << std::endl;
+
+  // love.init() recreates love.handlers, which discards RmlUi's event
+  // hooks.  Re-apply them so input still reaches RmlUi.
+  luaL_loadstring(L, R"lua(
+    if love and love.handlers and rmlui then
+      local h = love.handlers
+      local _orig = {}
+      for k, v in pairs(h) do _orig[k] = v end
+      h.mousepressed = function(x, y, b, t, c)
+        local ok = pcall(function()
+          rmlui:ProcessMouseMove(math.floor(x+0.5), math.floor(y+0.5), 0)
+          rmlui:ProcessMouseButtonDown(b - 1, 0)
+        end)
+        if not ok then -- rmlui handled
+        elseif _orig.mousepressed then return _orig.mousepressed(x, y, b, t, c) end
+      end
+      h.mousereleased = function(x, y, b, t, c)
+        local ok = pcall(function()
+          rmlui:ProcessMouseMove(math.floor(x+0.5), math.floor(y+0.5), 0)
+          rmlui:ProcessMouseButtonUp(b - 1, 0)
+        end)
+        if not ok then
+        elseif _orig.mousereleased then return _orig.mousereleased(x, y, b, t, c) end
+      end
+      h.keypressed = function(b)
+        local ok, kid = pcall(love_key_to_rml, b)
+        if ok and kid > 0 then
+          local _, handled = pcall(rmlui.ProcessKeyDown, rmlui, kid, 0)
+          if not handled and _orig.keypressed then return _orig.keypressed(b) end
+        end
+      end
+    end
+  )lua");
+  if (lua_pcall(L, 0, 0, 0) != 0) {
+    std::cerr << "rmlui rehook: " << lua_tostring(L, -1) << std::endl;
+    lua_pop(L, 1);
+  }
+
+  // Boot-time Lua initialisation — re-runs every restart cycle so that
+  // Call love.load() then create the event loop closure.
   // Document loading is the user's responsibility in main.lua via
   // rmlui:load(path).
   luaL_loadstring(L, R"lua(
@@ -476,6 +524,17 @@ static int l_love_run(lua_State *L) {
       }
     }
 #endif
+
+    // ── Hot restart ──────────────────────────────────────────────────
+    // If any watched file changed, cleanly exit the event loop so
+    // main.cpp can re-initialise everything from scratch.
+    lua_getglobal(L, "_love_restart");
+    if (lua_toboolean(L, -1)) {
+      lua_pop(L, 1);
+      std::cout << "\xF0\x9F\x94\x84 Hot restart requested, exiting event loop.\n";
+      break;
+    }
+    lua_pop(L, 1);
 
     // Determine if anything is active (idle detection)
     //

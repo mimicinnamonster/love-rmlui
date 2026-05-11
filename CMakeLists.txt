@@ -180,18 +180,24 @@ if(APPLE)
 endif()
 
 # ============================================================================
-# Asset copying (dependency-tracked: copies only when assets change)
+# Asset handling
+#
+# Debug:   Symlink source assets into the build directory so that edits in
+#          the source tree directly trigger the FileWatcher for hot reload.
+# Release: Copy assets so the build directory is fully self-contained.
 # ============================================================================
-file(GLOB_RECURSE ASSET_FILES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/*)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets)
-add_custom_command(
-    OUTPUT ${CMAKE_BINARY_DIR}/assets-stamp
-    DEPENDS ${ASSET_FILES}
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets
-    COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_BINARY_DIR}/assets-stamp
-    COMMENT "Copying assets to build directory"
-)
-add_custom_target(copy_assets DEPENDS ${CMAKE_BINARY_DIR}/assets-stamp)
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_custom_target(copy_assets ALL
+        COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/assets
+        COMMAND ${CMAKE_COMMAND} -E create_symlink ${CMAKE_CURRENT_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets
+        COMMENT "Symlinking assets into build directory (Debug hot-reload)"
+    )
+else()
+    add_custom_target(copy_assets ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/assets ${CMAKE_BINARY_DIR}/assets
+        COMMENT "Copying assets to build directory"
+    )
+endif()
 add_dependencies(love_rmlui copy_assets)
 
 # ============================================================================

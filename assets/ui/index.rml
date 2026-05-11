@@ -16,7 +16,6 @@
       }
 
       button {
-        color: #ffffff;
         width: 10%;
         height: 30%;
         padding: 8px 20px;
@@ -27,7 +26,12 @@
         display: inline-block;
         border-width: 0px;
         color: black;
+      }
+
+      button:hover {
         decorator: shader("assets/ui/glass.glsl" 0.7);
+        color: rgb(255, 255, 255);
+        border: 10px solid rgb(255, 255, 255);
       }
 
       button#hello-btn {
