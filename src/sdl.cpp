@@ -1,8 +1,6 @@
 #include "sdl.h"
 
-#include <chrono>
 #include <iostream>
-#include <thread>
 
 // Internal state
 SDL_Window *g_window = nullptr;
@@ -112,17 +110,4 @@ void sdl_destroy_window() {
   g_love_gl_context = nullptr;
 }
 
-// ── Event checking helpers (idle detection) ────────────────────────────────
 
-bool sdl_has_pending_events() {
-  if (!g_window) return false;
-  return SDL_HasEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST);
-}
-
-bool sdl_wait_for_event_timeout(int timeout_ms) {
-  if (!g_window) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(timeout_ms));
-    return false;
-  }
-  return SDL_WaitEventTimeout(nullptr, timeout_ms);
-}

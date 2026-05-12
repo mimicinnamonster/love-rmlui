@@ -25,15 +25,6 @@ void sdl_make_love_context_current();
 void sdl_make_rmlui_context_current();
 void sdl_restore_previous_context();
 
-/// Returns true if there are any pending SDL events in the queue (without
-/// consuming them).  Used by the idle-detection logic to wake on input.
-bool sdl_has_pending_events();
-
-/// Block until either a new SDL event arrives or timeout_ms elapses.
-/// Returns true if an event was available (i.e. wake-up is needed).
-/// Does NOT consume the event — love.event.pump() in the Lua closure will.
-bool sdl_wait_for_event_timeout(int timeout_ms);
-
 /// Initialize SDL subsystems (video, audio, events).
 bool sdl_init();
 

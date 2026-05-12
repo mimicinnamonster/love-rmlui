@@ -4,11 +4,6 @@ local vw, vh = 480, 230
 video:play()
 
 function love.update(dt)
-  -- If video playback is enabled, keep the framerate up:
-  if video and video:isPlaying() then
-    -- _love_mark_active() --   ← prevents idle sleep during video
-  end
-  --
   -- Loop the video when it finishes:
   if not video:isPlaying() then
     video:seek(0)

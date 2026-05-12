@@ -433,16 +433,11 @@ void RmlUi::Init(int width, int height, lua_State *L) {
   }
 #endif
 
-  // Create the FPS counter overlay (top-left corner).
-  InitFpsOverlay();
+
 }
 
 void RmlUi::PrepareForRestart() {
   shutdown_done_ = false;
-  if (fps_document) {
-    fps_document->Close();
-    fps_document = nullptr;
-  }
   // Close all existing documents in the context so the re-loaded
   // main.lua creates fresh ones (no duplicates).
   if (context) {
@@ -463,10 +458,6 @@ void RmlUi::Shutdown() {
   // though the contexts are shared.
   sdl_make_rmlui_context_current();
 
-  if (fps_document) {
-    fps_document->Close();
-    fps_document = nullptr;
-  }
   if (context) {
     Rml::RemoveContext(context->GetName());
     context = nullptr;
@@ -499,49 +490,6 @@ void RmlUi::Shutdown() {
 
 RmlUi::~RmlUi() {
   Shutdown();
-}
-
-void RmlUi::InitFpsOverlay() {
-  if (!context) return;
-  // Load the FPS overlay from an inline RML string.
-  const Rml::String fps_rml = R"(<rml>
-<head>
-  <style>
-    #fps-label {
-      position: absolute;
-      top: 4px;
-      left: 4px;
-      font-size: 11px;
-      color: #00ff00;
-      z-index: 100000;
-      pointer-events: none;
-      font-family: Arial;
-      opacity: 0.7;
-    }
-  </style>
-</head>
-<body>
-  <label id="fps-label">FPS: --</label>
-</body>
-</rml>)";
-
-  fps_document = context->LoadDocumentFromMemory(fps_rml);
-  if (fps_document) {
-    fps_document->Show();
-    std::cout << "FPS overlay created." << std::endl;
-  } else {
-    std::cerr << "Failed to create FPS overlay." << std::endl;
-  }
-}
-
-void RmlUi::UpdateFpsOverlay(int fps) {
-  if (!fps_document) return;
-  Rml::Element *label = fps_document->GetElementById("fps-label");
-  if (!label) return;
-  if (fps > 0)
-    label->SetInnerRML("FPS: " + std::to_string(fps));
-  else
-    label->SetInnerRML("FPS: --");
 }
 
 void RmlUi::SetBackgroundTexture(unsigned int tex_id, int screen_w, int screen_h) {
@@ -585,18 +533,6 @@ void RmlUi::Render() {
     context->Render();
     renderer->EndFrame();
   }
-}
-
-double RmlUi::GetNextUpdateDelay() const {
-  if (context)
-    return context->GetNextUpdateDelay();
-  return 0.0;
-}
-
-bool RmlUi::IsMouseInteracting() const {
-  if (context)
-    return context->IsMouseInteracting();
-  return false;
 }
 
 double RmlUi::GetElapsedTime() {
