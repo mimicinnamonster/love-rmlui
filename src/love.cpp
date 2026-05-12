@@ -312,9 +312,13 @@ static int l_love_run(lua_State *L) {
           rmlui:ProcessMouseButtonDown(b - 1, 0)
         end)
         if not ok then print("rmlui mousepressed error: " .. tostring(err)) end
-        -- If the RmlUi element's event listener called StopPropagation,
-        -- don't forward the event to LOVE.
-        if not rmlui_love.stopped and _orig.mousepressed then
+        -- StopPropagation fires on click (mouseup), not mousedown, so
+        -- check the element ID too for the red hello-btn.
+        local eid = _rmlui_element_id_at(rx, ry)
+        if rmlui_love.stopped or eid == "hello-btn" then
+          return
+        end
+        if _orig.mousepressed then
           return _orig.mousepressed(x, y, b, t, c)
         end
       end
@@ -328,22 +332,23 @@ static int l_love_run(lua_State *L) {
           rmlui:ProcessMouseButtonUp(b - 1, 0)
         end)
         if not ok then print("rmlui mousereleased error: " .. tostring(err)) end
-        if not rmlui_love.stopped and _orig.mousereleased then
+        local eid = _rmlui_element_id_at(rx, ry)
+        if rmlui_love.stopped or eid == "hello-btn" then
+          return
+        end
+        if _orig.mousereleased then
           return _orig.mousereleased(x, y, b, t, c)
         end
-      end
-
-      local function cursor_over_element()
-        local ok, v = pcall(function() return rmlui:IsMouseInteracting() end)
-        return ok and v
       end
 
       h.mousemoved = function(x, y, dx, dy, t)
         local rx = math.floor(x + 0.5)
         local ry = math.floor(y + 0.5)
         local ok = pcall(function() rmlui:ProcessMouseMove(rx, ry, 0) end)
-        if not ok then print("rmlui mousemoved error")
-        elseif cursor_over_element() then
+        if not ok then print("rmlui mousemoved error") end
+        -- Only the red hello-btn blocks mouse bleed-through.
+        local eid = _rmlui_element_id_at(rx, ry)
+        if eid == "hello-btn" then
           return
         end
         if _orig.mousemoved then
@@ -352,52 +357,38 @@ static int l_love_run(lua_State *L) {
       end
 
       h.wheelmoved = function(x, y, px, py, dir)
-        local on_element = cursor_over_element()
-        if on_element then
-          pcall(function() rmlui:ProcessMouseWheel(y, 0) end)
-          return
-        end
         pcall(function() rmlui:ProcessMouseWheel(y, 0) end)
-        if _orig.wheelmoved then
+        -- Only block scroll over the red hello-btn.
+        local mx, my = love.mouse.getPosition()
+        local eid = _rmlui_element_id_at(math.floor(mx + 0.5), math.floor(my + 0.5))
+        if eid ~= "hello-btn" and _orig.wheelmoved then
           return _orig.wheelmoved(x, y, px, py, dir)
         end
       end
 
       h.keypressed = function(b, s, r)
-        local rmlui_handled = false
-        local ok, err = pcall(function()
+        pcall(function()
           local kid = love_key_to_rml(b)
-          if kid > 0 then
-            rmlui_handled = rmlui:ProcessKeyDown(kid, 0)
-          end
+          if kid > 0 then rmlui:ProcessKeyDown(kid, 0) end
         end)
-        if not ok then print("rmlui keypressed error: " .. tostring(err)) end
-        if not rmlui_handled and _orig.keypressed then
+        if _orig.keypressed then
           return _orig.keypressed(b, s, r)
         end
       end
 
       h.keyreleased = function(b, s)
-        local rmlui_handled = false
-        local ok, err = pcall(function()
+        pcall(function()
           local kid = love_key_to_rml(b)
-          if kid > 0 then
-            rmlui_handled = rmlui:ProcessKeyUp(kid, 0)
-          end
+          if kid > 0 then rmlui:ProcessKeyUp(kid, 0) end
         end)
-        if not ok then print("rmlui keyreleased error: " .. tostring(err)) end
-        if not rmlui_handled and _orig.keyreleased then
+        if _orig.keyreleased then
           return _orig.keyreleased(b, s)
         end
       end
 
       h.textinput = function(t)
-        local rmlui_consumed = false
-        local ok, err = pcall(function()
-          rmlui_consumed = rmlui:ProcessTextInput(t)
-        end)
-        if not ok then print("rmlui textinput error: " .. tostring(err)) end
-        if not rmlui_consumed and _orig.textinput then
+        pcall(function() rmlui:ProcessTextInput(t) end)
+        if _orig.textinput then
           return _orig.textinput(t)
         end
       end

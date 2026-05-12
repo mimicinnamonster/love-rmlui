@@ -3,7 +3,7 @@ extern float time;
 
 vec4 effect(vec4 color, Image texture, vec2 tc, vec2 sc) {
     float size = 40.0;
-    vec2 pos = sc + vec2(time * 20.0, time * 12.0);
+    vec2 pos = sc + vec2(time * 120.0, time * 112.0);
     float sx = step(0.5, fract(pos.x / size));
     float sy = step(0.5, fract(pos.y / size));
     // XOR pattern: 0+0=dark, 0+1=light, 1+0=light, 1+1=dark

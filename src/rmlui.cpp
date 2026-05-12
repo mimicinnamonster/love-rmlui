@@ -137,6 +137,21 @@ static int luaopen_rmlui(lua_State *L) {
   });
   lua_setglobal(L, "love_key_to_rml");
 
+  // --- Register _rmlui_element_id_at (queries which RmlUi element is at a point) ---
+  lua_pushcfunction(L, [](lua_State *L_) -> int {
+    int x = luaL_checkinteger(L_, 1);
+    int y = luaL_checkinteger(L_, 2);
+    auto *context = RmlUi::Get().GetContext();
+    if (!context) { lua_pushnil(L_); return 1; }
+    Rml::Element *el = context->GetElementAtPoint(Rml::Vector2f((float)x, (float)y));
+    if (!el || el == context->GetRootElement()) { lua_pushnil(L_); return 1; }
+    const Rml::String &id = el->GetId();
+    if (id.empty()) { lua_pushnil(L_); }
+    else { lua_pushstring(L_, id.c_str()); }
+    return 1;
+  });
+  lua_setglobal(L, "_rmlui_element_id_at");
+
   // --- Register _rmlui_create_love_window (called by setMode wrapper) ---
   lua_pushcfunction(L, [](lua_State *L_) -> int {
     int w = luaL_checkinteger(L_, 1);
