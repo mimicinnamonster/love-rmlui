@@ -78,7 +78,7 @@ end
 function exf.draw()
 
 	-- Background: blue with faint moving checkerboard
-	-- love.graphics.setBackgroundColor(0.0, 0.3, 0.3)
+	love.graphics.setBackgroundColor(0.3, 0.3, 0.3)
 	if bgShader then
 		local w, h = love.graphics.getDimensions()
 		love.graphics.setShader(bgShader)

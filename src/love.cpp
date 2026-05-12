@@ -27,24 +27,7 @@
 // Forward declaration for love:start() C function.
 static int l_love_run(lua_State *L);
 
-#ifndef NDEBUG
-static int l_love_add_watch(lua_State *L) {
-  const char *path = luaL_checkstring(L, 1);
-  g_file_watcher.watch(path);
-  return 0;
-}
 
-static int l_love_on_file_changed(lua_State *L) {
-  const char *path = luaL_checkstring(L, 1);
-  std::cout << "\xF0\x9F\x94\x84 " << path << " — restarting\n";
-  lua_pushboolean(L, 1);
-  lua_setglobal(L, "_love_restart");
-  return 0;
-}
-#else
-static int l_love_add_watch(lua_State *L) { (void)L; return 0; }
-static int l_love_on_file_changed(lua_State *L) { (void)L; return 0; }
-#endif
 
 // Activity signaling
 // Lua code (love.update / love.draw) calls _love_mark_active() to tell the
@@ -184,15 +167,8 @@ void love_register_lua_functions(lua_State *L) {
   lua_pushcfunction(L, l_love_mark_active);
   lua_setglobal(L, "_love_mark_active");
 
-  lua_pushcfunction(L, l_love_add_watch);
-  lua_setglobal(L, "_love_add_watch");
-
-  lua_pushcfunction(L, l_love_on_file_changed);
-  lua_setglobal(L, "_love_on_file_changed");
-
   std::cout << "LOVE Lua functions registered (_love_adopt_window, "
-               "_love_init_graphics, _love_mark_active, "
-               "_love_add_watch, _love_on_file_changed)."
+               "_love_init_graphics, _love_mark_active)."
             << std::endl;
 }
 
@@ -253,10 +229,11 @@ static int l_love_run(lua_State *L) {
   }
   lua_pop(L, 1);
 
-  // Register LOVE's virtual path resolver for the generic searcher hook.
-  // LOVE's filesystem returns relative paths ("love2d-community/main.lua")
-  // that need the game directory prepended to become real OS paths.
+  // ── Searcher hook: auto-watch all require'd files ────────────
+  // Installed AFTER LOVE's filesystem searcher is in place (set up by
+  // love.boot/love.init), so _orig captures the right searcher.
   luaL_loadstring(L, R"lua(
+    -- Path resolver: LOVE's virtual paths -> real OS paths
     if love and love.filesystem and love.filesystem.getSource then
       local _src = love.filesystem.getSource()
       _love_resolve_path = function(path)
@@ -264,13 +241,8 @@ static int l_love_run(lua_State *L) {
         return _src .. "/" .. path
       end
     end
-  )lua");
-  lua_pcall(L, 0, 0, 0);
 
-  // ── Generic searcher hook: auto-watch all require'd files ────────
-  // Installed AFTER LOVE's filesystem searcher is in place (set up by
-  // love.boot/love.init), so _orig captures the right searcher.
-  luaL_loadstring(L, R"lua(
+    -- Auto-watch require'd files
     if _love_add_watch then
       local _orig = package.searchers[2]
       package.searchers[2] = function(name)
@@ -293,40 +265,140 @@ static int l_love_run(lua_State *L) {
     end
   )lua");
   if (lua_pcall(L, 0, 0, 0) != 0) {
-    std::cerr << "searcher hook error: " << lua_tostring(L, -1) << std::endl;
+    std::cerr << "searcher hook: " << lua_tostring(L, -1) << std::endl;
     lua_pop(L, 1);
   }
 
-    std::cout << "LOVE: Initialisation complete." << std::endl;
+  std::cout << "LOVE: Initialisation complete." << std::endl;
 
   // love.init() recreates love.handlers, which discards RmlUi's event
   // hooks.  Re-apply them so input still reaches RmlUi.
   luaL_loadstring(L, R"lua(
-    if love and love.handlers and rmlui then
-      local h = love.handlers
-      local _orig = {}
+    -- LOVE handler hooks that route input to RmlUi before LOVE sees it.
+    -- Each handler:
+    --   1. Routes the event to RmlUi (pcall-guarded).
+    --   2. If RmlUi's Event.StopPropagation was called, the event is NOT
+    --      forwarded to LOVE.
+    --   3. Otherwise, the original LOVE handler runs.
+
+    -- StopPropagation bridge
+    rmlui_love = {}
+    if type(Event) == "table" then
+      local _stop = Event.StopPropagation
+      Event.StopPropagation = function(self)
+        rmlui_love.stopped = true
+        local ok, err = pcall(_stop, self)
+        if not ok then print("rmlui: _stop error: " .. tostring(err)) end
+      end
+      local _istop = Event.StopImmediatePropagation
+      Event.StopImmediatePropagation = function(self)
+        rmlui_love.stopped = true
+        return _istop(self)
+      end
+    end
+
+    -- Save originals and install hooks
+    local _orig = {}
+    local h = love.handlers
+    if h then
       for k, v in pairs(h) do _orig[k] = v end
+
       h.mousepressed = function(x, y, b, t, c)
-        local ok = pcall(function()
-          rmlui:ProcessMouseMove(math.floor(x+0.5), math.floor(y+0.5), 0)
+        rmlui_love.stopped = false
+        local rx = math.floor(x + 0.5)
+        local ry = math.floor(y + 0.5)
+        local ok, err = pcall(function()
+          rmlui:ProcessMouseMove(rx, ry, 0)
           rmlui:ProcessMouseButtonDown(b - 1, 0)
         end)
-        if not ok then -- rmlui handled
-        elseif _orig.mousepressed then return _orig.mousepressed(x, y, b, t, c) end
+        if not ok then print("rmlui mousepressed error: " .. tostring(err)) end
+        -- If the RmlUi element's event listener called StopPropagation,
+        -- don't forward the event to LOVE.
+        if not rmlui_love.stopped and _orig.mousepressed then
+          return _orig.mousepressed(x, y, b, t, c)
+        end
       end
+
       h.mousereleased = function(x, y, b, t, c)
-        local ok = pcall(function()
-          rmlui:ProcessMouseMove(math.floor(x+0.5), math.floor(y+0.5), 0)
+        rmlui_love.stopped = false
+        local rx = math.floor(x + 0.5)
+        local ry = math.floor(y + 0.5)
+        local ok, err = pcall(function()
+          rmlui:ProcessMouseMove(rx, ry, 0)
           rmlui:ProcessMouseButtonUp(b - 1, 0)
         end)
-        if not ok then
-        elseif _orig.mousereleased then return _orig.mousereleased(x, y, b, t, c) end
+        if not ok then print("rmlui mousereleased error: " .. tostring(err)) end
+        if not rmlui_love.stopped and _orig.mousereleased then
+          return _orig.mousereleased(x, y, b, t, c)
+        end
       end
-      h.keypressed = function(b)
-        local ok, kid = pcall(love_key_to_rml, b)
-        if ok and kid > 0 then
-          local _, handled = pcall(rmlui.ProcessKeyDown, rmlui, kid, 0)
-          if not handled and _orig.keypressed then return _orig.keypressed(b) end
+
+      local function cursor_over_element()
+        local ok, v = pcall(function() return rmlui:IsMouseInteracting() end)
+        return ok and v
+      end
+
+      h.mousemoved = function(x, y, dx, dy, t)
+        local rx = math.floor(x + 0.5)
+        local ry = math.floor(y + 0.5)
+        local ok = pcall(function() rmlui:ProcessMouseMove(rx, ry, 0) end)
+        if not ok then print("rmlui mousemoved error")
+        elseif cursor_over_element() then
+          return
+        end
+        if _orig.mousemoved then
+          return _orig.mousemoved(x, y, dx, dy, t)
+        end
+      end
+
+      h.wheelmoved = function(x, y, px, py, dir)
+        local on_element = cursor_over_element()
+        if on_element then
+          pcall(function() rmlui:ProcessMouseWheel(y, 0) end)
+          return
+        end
+        pcall(function() rmlui:ProcessMouseWheel(y, 0) end)
+        if _orig.wheelmoved then
+          return _orig.wheelmoved(x, y, px, py, dir)
+        end
+      end
+
+      h.keypressed = function(b, s, r)
+        local rmlui_handled = false
+        local ok, err = pcall(function()
+          local kid = love_key_to_rml(b)
+          if kid > 0 then
+            rmlui_handled = rmlui:ProcessKeyDown(kid, 0)
+          end
+        end)
+        if not ok then print("rmlui keypressed error: " .. tostring(err)) end
+        if not rmlui_handled and _orig.keypressed then
+          return _orig.keypressed(b, s, r)
+        end
+      end
+
+      h.keyreleased = function(b, s)
+        local rmlui_handled = false
+        local ok, err = pcall(function()
+          local kid = love_key_to_rml(b)
+          if kid > 0 then
+            rmlui_handled = rmlui:ProcessKeyUp(kid, 0)
+          end
+        end)
+        if not ok then print("rmlui keyreleased error: " .. tostring(err)) end
+        if not rmlui_handled and _orig.keyreleased then
+          return _orig.keyreleased(b, s)
+        end
+      end
+
+      h.textinput = function(t)
+        local rmlui_consumed = false
+        local ok, err = pcall(function()
+          rmlui_consumed = rmlui:ProcessTextInput(t)
+        end)
+        if not ok then print("rmlui textinput error: " .. tostring(err)) end
+        if not rmlui_consumed and _orig.textinput then
+          return _orig.textinput(t)
         end
       end
     end
@@ -336,13 +408,10 @@ static int l_love_run(lua_State *L) {
     lua_pop(L, 1);
   }
 
-  // Boot-time Lua initialisation — re-runs every restart cycle so that
-  // Call love.load() then create the event loop closure.
-  // Document loading is the user's responsibility in main.lua via
-  // rmlui:load(path).
+  // Boot-time Lua initialisation — re-runs every restart cycle.
+  // Calls love.load(), steps the timer, then returns the per-frame
+  // event-loop function.
   luaL_loadstring(L, R"lua(
-        -- love.load is the user-defined game loader (set by example-browser).
-        -- Use rmlui:load(path) inside love.load to load RmlUi documents.
         if love.load then
             love.load(love.parsedGameArguments, love.rawGameArguments)
         end
@@ -351,12 +420,9 @@ static int l_love_run(lua_State *L) {
             love.timer.step()
         end
 
-        -- Return the event loop closure (same logic as standard love.run).
         return function()
-            -- Event counter for idle detection.
             local _evt_cnt = 0
 
-            -- Process events.
             if love.event then
                 love.event.pump()
                 for name, a, b, c, d, e, f, g, h in love.event.poll() do
@@ -370,16 +436,11 @@ static int l_love_run(lua_State *L) {
                 end
             end
 
-            -- Expose for C++ idle detection.
             _love_has_events = _evt_cnt > 0
 
-            -- Update dt.
             local dt = love.timer and love.timer.step() or 0
-
-            -- Expose dt for the present hook (C++ sdl_render_rmlui_frame).
             _love_frame_dt = dt
 
-            -- Call update and draw.
             if love.update then love.update(dt) end
 
             if love.graphics and love.graphics.isActive() then
@@ -388,7 +449,6 @@ static int l_love_run(lua_State *L) {
                 if love.draw then love.draw() end
                 love.graphics.present()
             end
-
         end
     )lua");
   if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
@@ -476,7 +536,7 @@ static int l_love_run(lua_State *L) {
       }
     }
 
-    // ── 7b. Run the Lua event closure ─────────────────────────────────────
+    // Run the Lua event closure
     lua_pushvalue(L, -1);
     if (lua_pcall(L, 0, 2, 0) != LUA_OK) {
       std::cerr << "Event loop error: " << lua_tostring(L, -1) << std::endl;
@@ -508,7 +568,7 @@ static int l_love_run(lua_State *L) {
       RmlUi::Get().UpdateFpsOverlay(fps_current);
     }
 
-    // ── Hot reload ───────────────────────────────────────────────────
+    // Hot reload
     //
 #ifndef NDEBUG
     {
@@ -525,7 +585,7 @@ static int l_love_run(lua_State *L) {
     }
 #endif
 
-    // ── Hot restart ──────────────────────────────────────────────────
+    // Hot restart
     // If any watched file changed, cleanly exit the event loop so
     // main.cpp can re-initialise everything from scratch.
     lua_getglobal(L, "_love_restart");

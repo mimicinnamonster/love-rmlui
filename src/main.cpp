@@ -29,6 +29,7 @@ int main(int argc, char **argv) {
 
   love_init(L);
   rmlui_init(L);
+  hotreload_register_lua_functions(L);
 
   g_file_watcher.watch("assets/main.lua");
 
@@ -46,7 +47,7 @@ int main(int argc, char **argv) {
       SDL_Event dummy;
       while (SDL_PollEvent(&dummy)) {}
       std::cout << "Standalone RmlUi loop (no LOVE)." << std::endl;
-      sdl_rmlui_standalone_loop();
+      rmlui_standalone_loop();
     } else {
       lua_pop(L, 1);
     }
@@ -86,6 +87,7 @@ int main(int argc, char **argv) {
 
     love_init(L);
     rmlui_init(L);
+    hotreload_register_lua_functions(L);
 
     g_file_watcher.watch("assets/main.lua");
 

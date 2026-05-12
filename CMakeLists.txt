@@ -132,7 +132,6 @@ add_dependencies(liblove love_external)
 # ============================================================================
 add_executable(love_rmlui
     src/main.cpp
-    src/lua.cpp
     src/love.cpp
     src/hotreload.cpp
     src/sdl.cpp

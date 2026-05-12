@@ -54,7 +54,7 @@ public:
   void SetMouseCursor(const Rml::String &cursor_name) override;
 
   // Poll the current mouse position from SDL and forward it to the RmlUi
-  // context.  Called every frame from sdl_render_rmlui_frame to ensure
+  // context.  Called every frame from rmlui_render_frame to ensure
   // the context always has the latest mouse state (bypassing LOVE's event
   // system which may not generate mousemoved events reliably).
   void UpdateMousePosition();
@@ -96,6 +96,21 @@ public:
 
 /// Register the "rmlui" module preloader (package.preload["rmlui"]).
 void rmlui_init(lua_State *L);
+
+/// Full-frame RmlUi overlay render:
+///   1. glFlush() — wait for LOVE GPU commands
+///   2. Capture LOVE framebuffer to seed RmlUi's layer 0 (for backdrop-filter)
+///   3. SDL_GL_MakeCurrent → RmlUi context
+///   4. RmlUi::Update() + RmlUi::Render()
+///   5. glFlush() — wait for RmlUi GPU commands
+///   6. SDL_GL_MakeCurrent → LOVE context
+void rmlui_render_frame(float dt);
+
+/// Run a standalone RmlUi event loop (no LOVE).  Renders RmlUi directly on
+/// its own GL context, handles SDL events (mouse, keyboard, window close),
+/// and polls the file watcher for hot-restart.  Returns when the window is
+/// closed or a file change is detected (caller should check restart flag).
+void rmlui_standalone_loop();
 
 // ===========================================================================
 // Custom renderer — extends the GL3 backend to support runtime GLSL loading

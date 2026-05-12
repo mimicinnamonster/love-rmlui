@@ -25,5 +25,5 @@ if ui then
   end
 end
 
--- ui:Show()
+ui:Show()
 love:run()

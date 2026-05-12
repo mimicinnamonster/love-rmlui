@@ -1,4 +1,5 @@
 #include "rmlui.h"
+#include "hotreload.h"
 #include "sdl.h"
 
 #include <RmlUi/Core/Context.h>
@@ -103,7 +104,7 @@ static int l_rmlui_with_love(lua_State *L) {
         lua_pop(L_, 1);
         if (dt <= 0.0f) dt = 0.016f;
 
-        sdl_render_rmlui_frame(dt);
+        rmlui_render_frame(dt);
 
         lua_getglobal(L_, "love");
         lua_getfield(L_, -1, "graphics");
@@ -122,127 +123,6 @@ static int l_rmlui_with_love(lua_State *L) {
   }
   lua_pop(L, 2);
   std::cout << "Present hook installed (separate GL contexts)." << std::endl;
-
-  std::string handler_hook_code = R"rml(
-    rmlui_love = {}
-    if type(Event) == "table" then
-      local _stop = Event.StopPropagation
-      Event.StopPropagation = function(self)
-        rmlui_love.stopped = true
-        local ok, err = pcall(_stop, self)
-        if not ok then print("rmlui: _stop error: " .. tostring(err)) end
-      end
-      local _istop = Event.StopImmediatePropagation
-      Event.StopImmediatePropagation = function(self)
-        rmlui_love.stopped = true
-        return _istop(self)
-      end
-    end
-    local _orig = {}
-    local h = love.handlers
-    if h then
-        for k, v in pairs(h) do _orig[k] = v end
-
-        h.mousepressed = function(x, y, b, t, c)
-            rmlui_love.stopped = false
-            local rx = math.floor(x + 0.5)
-            local ry = math.floor(y + 0.5)
-            local ok, err = pcall(function()
-                rmlui:ProcessMouseMove(rx, ry, 0)
-                rmlui:ProcessMouseButtonDown(b - 1, 0)
-            end)
-            if not ok then print("rmlui mousepressed error: " .. tostring(err)) end
-            if not rmlui_love.stopped and _orig.mousepressed then
-                return _orig.mousepressed(x, y, b, t, c)
-            end
-        end
-        h.mousereleased = function(x, y, b, t, c)
-            rmlui_love.stopped = false
-            local rx = math.floor(x + 0.5)
-            local ry = math.floor(y + 0.5)
-            local ok, err = pcall(function()
-                rmlui:ProcessMouseMove(rx, ry, 0)
-                rmlui:ProcessMouseButtonUp(b - 1, 0)
-            end)
-            if not ok then print("rmlui mousereleased error: " .. tostring(err)) end
-            if not rmlui_love.stopped and _orig.mousereleased then
-                return _orig.mousereleased(x, y, b, t, c)
-            end
-        end
-	    h.mousemoved = function(x, y, dx, dy, t)
-            local rx = math.floor(x + 0.5)
-            local ry = math.floor(y + 0.5)
-            rmlui_love.stopped = false
-            local ok = pcall(function()
-                rmlui:ProcessMouseMove(rx, ry, 0)
-            end)
-            if not ok then print("rmlui mousemoved error")
-            elseif rmlui_love.stopped then
-                return -- blocked, skip LOVE
-            end
-            if _orig.mousemoved then
-                return _orig.mousemoved(x, y, dx, dy, t)
-            end
-        end
-        h.wheelmoved = function(x, y, px, py, dir)
-            local rmlui_consumed = false
-            local ok, err = pcall(function()
-                rmlui_consumed = rmlui:ProcessMouseWheel(y, 0)
-            end)
-            if not ok then print("rmlui wheelmoved error: " .. tostring(err)) end
-            if not rmlui_consumed and _orig.wheelmoved then
-                return _orig.wheelmoved(x, y, px, py, dir)
-            end
-        end
-        h.keypressed = function(b, s, r)
-            local rmlui_handled = false
-            local ok, err = pcall(function()
-                local kid = love_key_to_rml(b)
-                if kid > 0 then
-                    rmlui_handled = rmlui:ProcessKeyDown(kid, 0)
-                end
-            end)
-            if not ok then print("rmlui keypressed error: " .. tostring(err)) end
-            if not rmlui_handled and _orig.keypressed then
-                return _orig.keypressed(b, s, r)
-            end
-        end
-        h.keyreleased = function(b, s)
-            local rmlui_handled = false
-            local ok, err = pcall(function()
-                local kid = love_key_to_rml(b)
-                if kid > 0 then
-                    rmlui_handled = rmlui:ProcessKeyUp(kid, 0)
-                end
-            end)
-            if not ok then print("rmlui keyreleased error: " .. tostring(err)) end
-            if not rmlui_handled and _orig.keyreleased then
-                return _orig.keyreleased(b, s)
-            end
-        end
-        h.textinput = function(t)
-            local rmlui_consumed = false
-            local ok, err = pcall(function()
-                rmlui_consumed = rmlui:ProcessTextInput(t)
-            end)
-            if not ok then print("rmlui textinput error: " .. tostring(err)) end
-            if not rmlui_consumed and _orig.textinput then
-                return _orig.textinput(t)
-            end
-        end
-    end
-  )rml";
-
-  luaL_loadstring(L, handler_hook_code.c_str());
-  if (lua_pcall(L, 0, 0, 0) != 0) {
-    std::cerr << "Error installing handler hooks: " << lua_tostring(L, -1)
-              << std::endl;
-    lua_pop(L, 1);
-  }
-
-  lua_pop(L, 1); // pop love table
-
-  std::cout << "RmlUi input hooks installed." << std::endl;
   return 1;
 }
 
@@ -509,11 +389,19 @@ void RmlUi::Init(int width, int height, lua_State *L) {
           -- extract the C++ pointer from the first argument — if that
           -- argument is a table (the proxy) instead of a userdata the
           -- thunk silently returns nil and the method does nothing.
+          -- On hot-restart, RmlUi's Lua bindings may return non-function
+          -- values (nil, stale number) for method lookups.  Guard against
+          -- "attempt to call a number/nil value" by returning a no-op.
+          -- Pass through other value types (string, table, etc.) so property
+          -- reads like rmlui.name still work.
           local val = _ctx[k]
           if type(val) == "function" then
             return function(_, ...)
               return val(_ctx, ...)
             end
+          end
+          if val == nil or type(val) == "number" then
+            return function() end
           end
           return val
         end,
@@ -1245,4 +1133,146 @@ Rml::Input::KeyIdentifier love_key_to_rml(const std::string &key) {
   }
 
   return Rml::Input::KI_UNKNOWN;
+}
+
+// ===========================================================================
+// RmlUi render frame — context switching + rendering
+// ===========================================================================
+
+void rmlui_render_frame(float dt) {
+  if (!g_window || !g_rmlui_gl_context)
+    return;
+
+  try {
+    glFlush();
+
+    // GPU-only framebuffer capture
+    {
+      int w = 0, h = 0;
+      SDL_GetWindowSize(g_window, &w, &h);
+      if (w > 0 && h > 0) {
+        static GLuint capture_tex = 0;
+        if (!capture_tex) {
+          glGenTextures(1, &capture_tex);
+          glBindTexture(GL_TEXTURE_2D, capture_tex);
+          glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
+                       GL_UNSIGNED_BYTE, nullptr);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+          glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+          glBindTexture(GL_TEXTURE_2D, 0);
+        }
+
+        glBindTexture(GL_TEXTURE_2D, capture_tex);
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        (void)glGetError();
+
+        RmlUi::Get().SetBackgroundTexture(capture_tex, w, h);
+      }
+    }
+
+    // Switch to RmlUi's context
+    SDL_GL_MakeCurrent(g_window, g_rmlui_gl_context);
+
+    RmlUi::Get().UpdateMousePosition();
+    RmlUi::Get().Update(dt);
+    RmlUi::Get().Render();
+
+    glFlush();
+
+    SDL_GL_MakeCurrent(g_window, g_love_gl_context);
+
+  } catch (const std::exception &e) {
+    std::cerr << "Exception in rmlui_render_frame: " << e.what()
+              << std::endl;
+  } catch (...) {
+    std::cerr << "Exception in rmlui_render_frame" << std::endl;
+  }
+}
+
+void rmlui_standalone_loop() {
+  auto last_time = std::chrono::steady_clock::now();
+
+  while (true) {
+    // ── Process SDL events ─────────────────────────────────
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      Rml::Context *ctx = RmlUi::Get().GetContext();
+      switch (event.type) {
+      case SDL_EVENT_QUIT:
+      case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        return;
+      case SDL_EVENT_MOUSE_MOTION:
+        if (ctx)
+          ctx->ProcessMouseMove(event.motion.x, event.motion.y, 0);
+        break;
+      case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (ctx)
+          ctx->ProcessMouseButtonDown(event.button.button - 1, 0);
+        break;
+      case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (ctx)
+          ctx->ProcessMouseButtonUp(event.button.button - 1, 0);
+        break;
+      case SDL_EVENT_KEY_DOWN:
+        if (event.key.key == SDLK_ESCAPE) return;
+        if (ctx) {
+          Rml::Input::KeyIdentifier rmlui_key =
+              (Rml::Input::KeyIdentifier)event.key.key;
+          ctx->ProcessKeyDown(rmlui_key, 0);
+        }
+        break;
+      case SDL_EVENT_KEY_UP:
+        if (ctx) {
+          Rml::Input::KeyIdentifier rmlui_key =
+              (Rml::Input::KeyIdentifier)event.key.key;
+          ctx->ProcessKeyUp(rmlui_key, 0);
+        }
+        break;
+      case SDL_EVENT_TEXT_INPUT:
+        if (ctx)
+          ctx->ProcessTextInput(event.text.text);
+        break;
+      default:
+        break;
+      }
+    }
+
+    // ── Frame timing ────────────────────────────────────────
+    auto now = std::chrono::steady_clock::now();
+    float dt = std::chrono::duration<float>(now - last_time).count();
+    last_time = now;
+
+    // ── Render RmlUi on its own GL context ──────────────────
+    SDL_GL_MakeCurrent(g_window, g_rmlui_gl_context);
+    glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    RmlUi::Get().UpdateMousePosition();
+    RmlUi::Get().Update(dt);
+    RmlUi::Get().Render();
+    SDL_GL_SwapWindow(g_window);
+
+    // ── Hot restart via file watcher ────────────────────────
+    {
+      std::string changed;
+      while (g_file_watcher.poll(changed)) {
+        std::cout << "\xF0\x9F\x94\x84 " << changed
+                  << " \u2014 restarting (standalone)\n";
+        g_hot_restart_pending = true;
+        return;
+      }
+    }
+
+    // ── Frame cap ───────────────────────────────────────────
+    auto frame_end = std::chrono::steady_clock::now();
+    double elapsed_ms = std::chrono::duration<double, std::milli>(
+        frame_end - now).count();
+    constexpr double TARGET_MS = 1000.0 / 60.0;
+    if (elapsed_ms < TARGET_MS) {
+      std::this_thread::sleep_for(
+          std::chrono::duration<double, std::milli>(TARGET_MS - elapsed_ms));
+    }
+  }
 }

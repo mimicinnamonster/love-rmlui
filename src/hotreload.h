@@ -1,6 +1,9 @@
 #pragma once
 
 #include <atomic>
+
+struct lua_State;
+
 #include <mutex>
 #include <string>
 #include <thread>
@@ -56,3 +59,14 @@ private:
 
 /// Global FileWatcher instance, defined in hotreload.cpp.
 extern FileWatcher g_file_watcher;
+
+/// Flag set by the standalone loop / file-watcher callbacks when a file
+/// change is detected, so main.cpp can check it without needing a Lua state.
+extern bool g_hot_restart_pending;
+
+/// Register Lua-callable C functions for file watching:
+///   _love_add_watch(path)    – start watching a file for changes
+///   _love_on_file_changed(path) – signal a hot restart
+/// Safe to call from any translation unit; only active in Debug builds.
+void hotreload_register_lua_functions(lua_State *L);
+
