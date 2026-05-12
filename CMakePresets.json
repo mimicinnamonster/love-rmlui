@@ -36,6 +36,13 @@
       "configurePreset": "release",
       "jobs": 8,
       "verbose": false
+    },
+    {
+      "name": "stage",
+      "configurePreset": "release",
+      "targets": ["stage"],
+      "jobs": 8,
+      "verbose": false
     }
   ],
   "testPresets": [

@@ -194,3 +194,114 @@ if(APPLE AND CMAKE_BUILD_TYPE STREQUAL "Debug")
         COMMENT "Generating dSYM bundle for debug symbols"
     )
 endif()
+
+# ── Distribution ─────────────────────────────────────────
+# cmake --install . --prefix <dir>  or  cmake --build . --target stage
+
+if(APPLE)
+    install(TARGETS love_rmlui RUNTIME DESTINATION .)
+    install(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/liblua.dylib"
+        "${CMAKE_CURRENT_BINARY_DIR}/librmlui.dylib"
+        "${CMAKE_CURRENT_BINARY_DIR}/librmlui_lua.dylib"
+        "${CMAKE_CURRENT_BINARY_DIR}/librmlui_debugger.dylib"
+        "${LOVE_BINARY_DIR}/liblove.dylib"
+        DESTINATION .
+    )
+    install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/assets/ DESTINATION assets
+        USE_SOURCE_PERMISSIONS
+    )
+
+    # Copy brew dylibs into stage and fix load commands so the result
+    # is self-contained (no absolute brew paths).
+    #
+    # Uses brew's /opt/homebrew/opt/<name>/ symlinks which stay stable
+    # across version bumps — no hardcoded Cellar paths.
+    install(CODE [[
+set(D "${CMAKE_INSTALL_PREFIX}")
+
+# Known brew dylib reference paths (version-independent via opt symlinks)
+set(BREW_PATHS
+  /opt/homebrew/opt/sdl3/lib/libSDL3.0.dylib
+  /opt/homebrew/opt/freetype/lib/libfreetype.6.dylib
+  /opt/homebrew/opt/openal-soft/lib/libopenal.1.dylib
+  /opt/homebrew/opt/harfbuzz/lib/libharfbuzz.0.dylib
+  /opt/homebrew/opt/libmodplug/lib/libmodplug.1.dylib
+  /opt/homebrew/opt/libvorbis/lib/libvorbisfile.3.dylib
+  /opt/homebrew/opt/libvorbis/lib/libvorbis.0.dylib
+  /opt/homebrew/opt/libogg/lib/libogg.0.dylib
+  /opt/homebrew/opt/theora/lib/libtheora.1.dylib
+  /opt/homebrew/opt/theora/lib/libtheoradec.2.dylib
+  /opt/homebrew/opt/libpng/lib/libpng16.16.dylib
+  /opt/homebrew/opt/glib/lib/libglib-2.0.0.dylib
+  /opt/homebrew/opt/graphite2/lib/libgraphite2.3.dylib
+  /opt/homebrew/opt/gettext/lib/libintl.8.dylib
+  /opt/homebrew/opt/pcre2/lib/libpcre2-8.0.dylib
+)
+
+# Copy each brew dylib, naming it after the opt symlink (version-independent)
+foreach(p ${BREW_PATHS})
+  get_filename_component(r "${p}" REALPATH)      # Cellar/.../libfoo.X.Y.Z.dylib
+  get_filename_component(n "${p}" NAME)           # libfoo.X.dylib  (from opt symlink)
+  if(NOT EXISTS "${D}/${n}")
+    file(COPY "${r}" DESTINATION "${D}")
+    get_filename_component(rn "${r}" NAME)        # actual filename from Cellar
+    if(NOT rn STREQUAL n)
+      file(RENAME "${D}/${rn}" "${D}/${n}")
+    endif()
+  endif()
+endforeach()
+
+# Set every dylib identity to @rpath/<name>
+file(GLOB DYLIBS "${D}/*.dylib")
+foreach(f ${DYLIBS})
+  get_filename_component(n "${f}" NAME)
+  execute_process(COMMAND install_name_tool -id "@rpath/${n}" "${f}"
+    ERROR_QUIET OUTPUT_QUIET)
+endforeach()
+
+# Fix brew references in every binary (exe + all dylibs)
+set(BINS "${D}/love_rmlui" ${DYLIBS})
+foreach(b ${BINS})
+  execute_process(COMMAND otool -L "${b}" OUTPUT_VARIABLE otl ERROR_QUIET)
+  string(REPLACE "\n" ";" lines "${otl}")
+  foreach(line ${lines})
+    if(NOT line MATCHES "^\t")  # skip first line (file path)
+      continue()
+    endif()
+    string(STRIP "${line}" sline)
+    string(REGEX REPLACE " \\(.*" "" p "${sline}")
+    if(p MATCHES "^/opt/homebrew")
+      get_filename_component(n "${p}" NAME)   # use the reference name (version-independent)
+      if(EXISTS "${D}/${n}")
+        execute_process(COMMAND install_name_tool -change "${p}" "@rpath/${n}" "${b}"
+          ERROR_QUIET OUTPUT_QUIET)
+      endif()
+    endif()
+  endforeach()
+endforeach()
+
+# Add @executable_path/. rpath so @rpath resolves locally
+execute_process(COMMAND install_name_tool -add_rpath "@executable_path/." "${D}/love_rmlui"
+  ERROR_QUIET OUTPUT_QUIET)
+
+# Ad-hoc sign everything (install_name_tool invalidates macOS signatures)
+foreach(f ${DYLIBS})
+  execute_process(COMMAND codesign --force --sign - "${f}"
+    ERROR_QUIET OUTPUT_QUIET)
+endforeach()
+execute_process(COMMAND codesign --force --sign - "${D}/love_rmlui"
+  ERROR_QUIET OUTPUT_QUIET)
+]])
+
+    # Convenience target: build + stage into a single directory
+    set(STAGE_DIR "${CMAKE_BINARY_DIR}/stage")
+    add_custom_target(stage
+        COMMAND ${CMAKE_COMMAND} -E remove_directory "${STAGE_DIR}"
+        COMMAND ${CMAKE_COMMAND} --install . --prefix "${STAGE_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${STAGE_DIR}/include" "${STAGE_DIR}/lib"
+        COMMAND ${CMAKE_COMMAND} -E echo "→ Staged at: ${STAGE_DIR}"
+        COMMENT "Staging build artifacts for distribution"
+    )
+    add_dependencies(stage love_rmlui)
+endif()

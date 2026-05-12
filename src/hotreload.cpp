@@ -11,7 +11,6 @@
 
 namespace fs = std::filesystem;
 
-// Platform headers
 #if defined(__APPLE__)
 #  include <sys/event.h>
 #  include <sys/time.h>
@@ -24,6 +23,8 @@ namespace fs = std::filesystem;
 #else
 #  error "FileWatcher: only macOS (kqueue) and Linux (inotify) are supported"
 #endif
+
+#ifndef NDEBUG
 
 // FileWatcher implementation
 
@@ -325,11 +326,6 @@ FileWatcher g_file_watcher;
 // Hot-restart flag
 bool g_hot_restart_pending = false;
 
-// Lua-callable file-watching functions
-// Only active in Debug builds — no-ops in Release.
-
-#ifndef NDEBUG
-
 static int l_love_add_watch(lua_State *L) {
   const char *path = luaL_checkstring(L, 1);
   g_file_watcher.watch(path);
@@ -344,13 +340,6 @@ static int l_love_on_file_changed(lua_State *L) {
   return 0;
 }
 
-#else
-
-static int l_love_add_watch(lua_State *L) { (void)L; return 0; }
-static int l_love_on_file_changed(lua_State *L) { (void)L; return 0; }
-
-#endif
-
 void hotreload_register_lua_functions(lua_State *L) {
   lua_pushcfunction(L, l_love_add_watch);
   lua_setglobal(L, "_love_add_watch");
@@ -358,3 +347,5 @@ void hotreload_register_lua_functions(lua_State *L) {
   lua_pushcfunction(L, l_love_on_file_changed);
   lua_setglobal(L, "_love_on_file_changed");
 }
+
+#endif // NDEBUG — everything above is excluded in Release
