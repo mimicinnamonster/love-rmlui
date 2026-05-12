@@ -1,9 +1,44 @@
-# Build
-mkdir build && cd build && cmake .. && make
+# love-rmlui
 
-# Project setup
-- This project uses Lua 5.4, Love 12 and RmlUi integrated together
-- All game assets including all scripts are in the assets directory
+**LÖVE + RmlUi integration** — a C++ framework that embeds the [LÖVE](https://love2d.org) game engine as a library alongside [RmlUi](https://github.com/mikke89/RmlUi), enabling game UIs built with HTML/CSS (RML/RCSS) rendered on top of a LÖVE-powered game world.
+
+This project uses **Lua 5.4**, **LÖVE 12**, and **RmlUi** integrated together with **SDL3** and **OpenGL 3.3 core profile**, sharing GL contexts so both engines can render to the same window.
+
+## Features
+
+- 🎮 **LÖVE as a library** — not standalone; linked as a shared library so you can step through it in a debugger
+- 🖼️ **RmlUi UI overlay** — HTML/CSS-based game UIs rendered on top of LÖVE graphics with event routing between the two
+- 🎨 **Custom GLSL shader decorators** — write per-element fragment shaders in `.glsl` files, referenced directly from RCSS (`decorator: shader("path.glsl" 0.7)`)
+- 🔄 **Hot reload** — file watcher (kqueue on macOS, inotify on Linux) automatically restarts the Lua state on file changes for instant iteration
+- ⚡ **Dynamic framerate** — auto-drops from 60 fps to 2 fps when idle, waking instantly on input or animation, saving significant CPU/GPU
+- 🧩 **RmlUi Lua bindings** — full access to RmlUi's API from Lua
+- 🔗 **Event routing** — LOVE/RmlUi input events are routed through both engines with `StopPropagation` support
+- 🧪 **Standalone mode** — RmlUi can run without LÖVE for pure UI applications
+- 🪟 **Backdrop-filter support** — LOVE framebuffer is captured and seeded into RmlUi's layer 0 so `backdrop-filter: blur()` works on UI elements
+
+## Building
+
+Requires CMake 3.25+, SDL3, and Homebrew dependencies (OpenAL-soft, FreeType). All other dependencies (Lua 5.4, LÖVE, RmlUi) are fetched automatically via CMake FetchContent.
+
+```bash
+mkdir build && cd build && cmake .. && make
+```
+
+| Preset   | Description                                    |
+|----------|------------------------------------------------|
+| `debug`  | Debug build with full debug symbols            |
+| `release`| Optimized release build                        |
+
+## Project structure
+
+| Path               | Description                                    |
+|--------------------|------------------------------------------------|
+| `src/`             | C++ sources (main, love/rmlui/sdl integration) |
+| `assets/`          | Game assets, Lua scripts, shaders, UI files    |
+| `assets/ui/`       | RmlUi UI documents (RML/RCSS/GLSL)             |
+| `assets/game/`     | Game-specific Lua + GLSL shaders               |
+| `build/`           | Build output (gitignored)                      |
+| `deps/`            | External dependency overrides (gitignored)     |
 
 ---
 
