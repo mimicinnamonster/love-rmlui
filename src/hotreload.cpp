@@ -11,9 +11,7 @@
 
 namespace fs = std::filesystem;
 
-// ───────────────────────────────────────────────────────────────────────────
 // Platform headers
-// ───────────────────────────────────────────────────────────────────────────
 #if defined(__APPLE__)
 #  include <sys/event.h>
 #  include <sys/time.h>
@@ -27,9 +25,7 @@ namespace fs = std::filesystem;
 #  error "FileWatcher: only macOS (kqueue) and Linux (inotify) are supported"
 #endif
 
-// ───────────────────────────────────────────────────────────────────────────
 // FileWatcher implementation
-// ───────────────────────────────────────────────────────────────────────────
 
 FileWatcher::FileWatcher() = default;
 
@@ -76,9 +72,7 @@ bool FileWatcher::poll(std::string& out) {
     return true;
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
 // Background thread
-// ═══════════════════════════════════════════════════════════════════════════
 //
 // Both backends handle the atomic-save pattern (write temp → rename over
 // original) which changes the inode.  When that happens:
@@ -94,12 +88,9 @@ bool FileWatcher::poll(std::string& out) {
 // If the file stays gone, the watch entry just sits at fd = -1 and gets
 // re-established automatically when the file reappears.
 //
-// ═══════════════════════════════════════════════════════════════════════════
 
 #if defined(__APPLE__)
-// ───────────────────────────────────────────────────────────────────────────
 // macOS  —  kqueue  (EVFILT_VNODE / NOTE_WRITE | NOTE_DELETE)
-// ───────────────────────────────────────────────────────────────────────────
 void FileWatcher::threadLoop() {
     int kq = kqueue();
     if (kq < 0) {
@@ -111,7 +102,7 @@ void FileWatcher::threadLoop() {
     fcntl(kq, F_SETFD, FD_CLOEXEC);
 
     while (running_) {
-        // ── Process pending watch/unwatch operations ──
+        // Process pending watch/unwatch operations
         {
             std::lock_guard lock(mutex_);
             for (auto& pw : pending_watch_) {
@@ -152,7 +143,7 @@ void FileWatcher::threadLoop() {
             pending_unwatch_.clear();
         }
 
-        // ── Retry stale watches (fd = -1) ──
+        //  Retry stale watches (fd = -1)
         for (auto& [abs, fd] : fd_by_abs_) {
             if (fd >= 0) continue;
             int new_fd = ::open(abs.c_str(), O_EVTONLY);
@@ -177,7 +168,7 @@ void FileWatcher::threadLoop() {
             }
         }
 
-        // ── Block until an event or 100 ms timeout ──
+        // Block until an event or 100 ms timeout
         struct timespec ts = {0, 100 * 1000 * 1000};
         struct kevent ev;
         int n = kevent(kq, nullptr, 0, &ev, 1, &ts);
@@ -220,9 +211,7 @@ void FileWatcher::threadLoop() {
 }
 
 #elif defined(__linux__)
-// ───────────────────────────────────────────────────────────────────────────
 // Linux  —  inotify
-// ───────────────────────────────────────────────────────────────────────────
 void FileWatcher::threadLoop() {
     int inotify_fd = inotify_init();
     if (inotify_fd < 0) {
@@ -231,7 +220,7 @@ void FileWatcher::threadLoop() {
     }
 
     while (running_) {
-        // ── Process pending watch/unwatch operations ──
+        // Process pending watch/unwatch operations
         {
             std::lock_guard lock(mutex_);
             for (auto& pw : pending_watch_) {
@@ -262,7 +251,7 @@ void FileWatcher::threadLoop() {
             pending_unwatch_.clear();
         }
 
-        // ── Retry stale watches ──
+        // Retry stale watches
         for (auto& [abs, wd] : fd_by_abs_) {
             if (wd >= 0) continue;
             int new_wd = inotify_add_watch(inotify_fd, abs.c_str(),
@@ -279,7 +268,7 @@ void FileWatcher::threadLoop() {
             }
         }
 
-        // ── Poll with 100 ms timeout ──
+        // Poll with 100 ms timeout
         struct pollfd pfd = {inotify_fd, POLLIN, 0};
         int ret = poll(&pfd, 1, 100);
         if (ret < 0) {
@@ -288,7 +277,7 @@ void FileWatcher::threadLoop() {
         }
         if (ret == 0) continue;
 
-        // ── Read all pending inotify events ──
+        // Read all pending inotify events
         char buf[4096];
         int len = read(inotify_fd, buf, sizeof(buf));
         if (len < 0) {
@@ -330,13 +319,13 @@ void FileWatcher::threadLoop() {
 
 #endif // platform dispatch
 
-// ── Global singleton ──────────────────────────────────────────────────────
+// Global singleton
 FileWatcher g_file_watcher;
 
-// ── Hot-restart flag ─────────────────────────────────────────────────────
+// Hot-restart flag
 bool g_hot_restart_pending = false;
 
-// ── Lua-callable file-watching functions ─────────────────────────────────
+// Lua-callable file-watching functions
 // Only active in Debug builds — no-ops in Release.
 
 #ifndef NDEBUG

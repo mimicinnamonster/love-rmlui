@@ -1,4 +1,3 @@
---
 -- EXF: Example Framework
 --
 -- This should make examples easier and more enjoyable to use.

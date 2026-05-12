@@ -64,9 +64,7 @@ void main() {
 }
 )";
 
-// ---------------------------------------------------------------------------
 // LOVE integration — present hook
-// ---------------------------------------------------------------------------
 static int l_rmlui_with_love(lua_State *L) {
   lua_getglobal(L, "love");
   lua_getfield(L, -1, "graphics");
@@ -101,7 +99,7 @@ static int l_rmlui_with_love(lua_State *L) {
 
         rmlui_render_frame(dt);
 
-        // HACK: GL state re-sync after shared-context switch
+        // GL state re-sync after shared-context switch
         //
         // macOS SDL_GL_MakeCurrent does not fully restore GL state when
         // switching between shared contexts (LOVE ↔ RmlUi). LOVE's lazy
@@ -121,7 +119,7 @@ static int l_rmlui_with_love(lua_State *L) {
         //   b) Contribute a fix to LOVE's opengl/Graphics.cpp to re-bind
         //      the VAO after each GL context switch (the root cause).
         //
-        // WARNING: If you're debugging rendering corruption after adding
+        // If you're debugging rendering corruption after adding
         // a new shared-context user, this is where to look first.
         if (gfx) {
           gfx->push(love::graphics::Graphics::STACK_ALL);
@@ -152,7 +150,7 @@ static int l_rmlui_with_love(lua_State *L) {
 }
 
 static int luaopen_rmlui(lua_State *L) {
-  // --- Register love_key_to_rml (key mapping utility) ---
+  //  Register love_key_to_rml (key mapping utility)
   lua_pushcfunction(L, [](lua_State *L_) -> int {
     const char *key = luaL_checkstring(L_, 1);
     extern Rml::Input::KeyIdentifier love_key_to_rml(const std::string &key);
@@ -162,7 +160,7 @@ static int luaopen_rmlui(lua_State *L) {
   });
   lua_setglobal(L, "love_key_to_rml");
 
-  // --- Register _rmlui_element_id_at (queries which RmlUi element is at a point) ---
+  // Register _rmlui_element_id_at (queries which RmlUi element is at a point)
   lua_pushcfunction(L, [](lua_State *L_) -> int {
     int x = luaL_checkinteger(L_, 1);
     int y = luaL_checkinteger(L_, 2);
@@ -177,7 +175,7 @@ static int luaopen_rmlui(lua_State *L) {
   });
   lua_setglobal(L, "_rmlui_element_id_at");
 
-  // --- Register _rmlui_create_love_window (called by setMode wrapper) ---
+  // Register _rmlui_create_love_window (called by setMode wrapper)
   lua_pushcfunction(L, [](lua_State *L_) -> int {
     int w = luaL_checkinteger(L_, 1);
     int h = luaL_checkinteger(L_, 2);
@@ -225,8 +223,7 @@ static int luaopen_rmlui(lua_State *L) {
     }
   }
 
-  // --- Install require hook for love.window.setMode and love.graphics.present
-  // ---
+  // Install require hook for love.window.setMode and love.graphics.present
   luaL_loadstring(L, R"lua(
         do
             local _orig_require = require
@@ -274,9 +271,7 @@ static int luaopen_rmlui(lua_State *L) {
   return 1;
 }
 
-// ===========================================================================
 // Preloader registration (called from main.cpp)
-// ===========================================================================
 void rmlui_init(lua_State *L) {
   lua_getglobal(L, "package");
   lua_getfield(L, -1, "preload");
@@ -287,9 +282,7 @@ void rmlui_init(lua_State *L) {
             << std::endl;
 }
 
-// ===========================================================================
 // RmlUi class implementation
-// ===========================================================================
 
 // GLAD / RmlGL3 should be initialized *once* per process.  Re-initializing
 // after Rml::Shutdown() causes gladLoaderLoadGL() to return 0 on macOS.
@@ -571,10 +564,8 @@ void RmlUi::SetMouseCursor(const Rml::String &cursor_name) {
   (void)cursor_name;
 }
 
-// -----------------------------------------------------------------------
 // Background shader: simple passthrough to draw captured LOVE framebuffer
 // into RmlUi's layer 0 so backdrop-filter can access it.
-// -----------------------------------------------------------------------
 bool RmlUi::initBackgroundShader() {
   // Vertex shader
   GLuint vert = glCreateShader(GL_VERTEX_SHADER);
@@ -665,9 +656,7 @@ void RmlUi::renderBackground() {
   renderer->ResetProgram();
 }
 
-// ===========================================================================
 // CustomRenderInterface — runtime GLSL loading via shader(file.glsl)
-// ===========================================================================
 
 const char *CustomRenderInterface::kVertSrc = R"(
 #version 330
@@ -925,9 +914,7 @@ CustomRenderInterface::~CustomRenderInterface() {
   path_index_.clear();
 }
 
-// ===========================================================================
 // Custom shader decorator — forwards extra CSS properties as GLSL uniforms
-// ===========================================================================
 
 struct ParamShaderData {
   Rml::Geometry geometry;
@@ -1047,9 +1034,7 @@ ParamShaderDecoratorInstancer::InstanceDecorator(
   return Rml::MakeShared<ParamShaderDecorator>(std::move(path), intensity);
 }
 
-// ===========================================================================
 // LOVE → RmlUi key mapping
-// ===========================================================================
 
 Rml::Input::KeyIdentifier love_key_to_rml(const std::string &key) {
   static const std::unordered_map<std::string, Rml::Input::KeyIdentifier>
@@ -1111,9 +1096,7 @@ Rml::Input::KeyIdentifier love_key_to_rml(const std::string &key) {
   return Rml::Input::KI_UNKNOWN;
 }
 
-// ===========================================================================
 // RmlUi render frame — context switching + rendering
-// ===========================================================================
 
 void rmlui_render_frame(float dt) {
   if (!g_window || !g_rmlui_gl_context)
@@ -1172,7 +1155,7 @@ void rmlui_standalone_loop() {
   auto last_time = std::chrono::steady_clock::now();
 
   while (true) {
-    // ── Process SDL events ─────────────────────────────────
+    // Process SDL events
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
       Rml::Context *ctx = RmlUi::Get().GetContext();
@@ -1216,12 +1199,12 @@ void rmlui_standalone_loop() {
       }
     }
 
-    // ── Frame timing ────────────────────────────────────────
+    // Frame timing
     auto now = std::chrono::steady_clock::now();
     float dt = std::chrono::duration<float>(now - last_time).count();
     last_time = now;
 
-    // ── Render RmlUi on its own GL context ──────────────────
+    // Render RmlUi on its own GL context
     SDL_GL_MakeCurrent(g_window, g_rmlui_gl_context);
     glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -1230,7 +1213,7 @@ void rmlui_standalone_loop() {
     RmlUi::Get().Render();
     SDL_GL_SwapWindow(g_window);
 
-    // ── Hot restart via file watcher ────────────────────────
+    // Hot restart via file watcher
     {
       std::string changed;
       while (g_file_watcher.poll(changed)) {
@@ -1241,7 +1224,7 @@ void rmlui_standalone_loop() {
       }
     }
 
-    // ── Frame cap ───────────────────────────────────────────
+    // Frame cap
     auto frame_end = std::chrono::steady_clock::now();
     double elapsed_ms = std::chrono::duration<double, std::milli>(
         frame_end - now).count();

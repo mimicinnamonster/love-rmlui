@@ -10,7 +10,6 @@ struct lua_State;
 #include <unordered_map>
 #include <vector>
 
-// ───────────────────────────────────────────────────────────────────────────
 // FileWatcher  —  event-driven file change detection
 //
 // Uses kqueue on macOS, inotify on Linux.  Both are zero-CPU-while-idle,
@@ -18,7 +17,6 @@ struct lua_State;
 // background thread.
 //
 // All public methods are safe to call from any thread.
-// ───────────────────────────────────────────────────────────────────────────
 class FileWatcher {
 public:
     FileWatcher();

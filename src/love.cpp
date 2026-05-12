@@ -1,9 +1,9 @@
-// WARNING: THIS IS A HUGE HACK WITH UB
-// if you haeve problem with setting up a window for some platform this could
-// be the reason. The #define-private-public trick is confined to this
-// translation unit. We temporarily make all of LOVE's sdl::Window members
-// public so we can inject our own SDL window handle — necessary because LOVE
-// exposes no public setter for its internal window/glcontext fields.
+// Warning: this is a hack with UB confined to this translation unit.
+// If you have problems setting up a window on some platform, this could
+// be the reason. The #define-private-public trick temporarily makes all
+// of LOVE's sdl::Window members public so we can inject our own SDL window
+// handle. This is necessary because LOVE exposes no public setter for its
+// internal window/glcontext fields.
 #define private public
 #include <modules/window/sdl/Window.h>
 #undef private
@@ -212,7 +212,7 @@ static int l_love_run(lua_State *L) {
   }
   lua_pop(L, 1);
 
-  // ── Searcher hook: auto-watch all require'd files ────────────
+  // Searcher hook: auto-watch all require'd files
   // Installed AFTER LOVE's filesystem searcher is in place (set up by
   // love.boot/love.init), so _orig captures the right searcher.
   luaL_loadstring(L, R"lua(
@@ -435,7 +435,7 @@ static int l_love_run(lua_State *L) {
     return 0;
   }
 
-  // ---- Event loop (fixed 60 fps) ----
+  // Event loop (fixed 60 fps)
   std::cout << "LOVE: Entering event loop." << std::endl;
 
   while (true) {

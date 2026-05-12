@@ -15,14 +15,12 @@ message(STATUS "Configuration: Debug symbols + ability to step into all librarie
 include(FetchContent)
 include(ExternalProject)
 
-# ============================================================================
 # Build everything as shared/dynamic libraries so we can step into them in a
 # debugger.  Only system libraries (SDL3, FreeType, OpenAL, OpenGL) remain
 # external dynamic dependencies.
-# ============================================================================
 set(BUILD_SHARED_LIBS ON CACHE BOOL "Build shared libraries" FORCE)
 
-# --- macOS / Homebrew paths ---
+# macOS / Homebrew paths
 set(OPENAL_ROOT "/opt/homebrew/opt/openal-soft")
 set(OPENAL_INCLUDE_DIR "${OPENAL_ROOT}/include/AL" CACHE PATH "Path to OpenAL include directory")
 set(OPENAL_LIBRARY "${OPENAL_ROOT}/lib/libopenal.dylib" CACHE FILEPATH "Path to OpenAL library")
@@ -30,9 +28,7 @@ set(OPENAL_LIBRARY "${OPENAL_ROOT}/lib/libopenal.dylib" CACHE FILEPATH "Path to 
 set(LOVE_JIT OFF CACHE BOOL "Use LuaJIT" FORCE)
 set(RMLUI_LUA_BINDINGS ON CACHE BOOL "Build Lua bindings." FORCE)
 
-# ============================================================================
 # Lua 5.4 — shared library
-# ============================================================================
 FetchContent_Declare(
     lua_external
     URL https://www.lua.org/ftp/lua-5.4.7.tar.gz
@@ -68,16 +64,12 @@ set(Lua51_FOUND TRUE CACHE BOOL "" FORCE)
 set(Lua51_INCLUDE_DIR "${LUA_SRC_DIR}" CACHE PATH "" FORCE)
 set(Lua51_LIBRARIES lua CACHE STRING "" FORCE)
 
-# ============================================================================
 # RmlUi — shared library (controlled by BUILD_SHARED_LIBS=ON above)
-# ============================================================================
 FetchContent_Declare(rmlui GIT_REPOSITORY https://github.com/mikke89/RmlUi.git GIT_TAG master)
 FetchContent_MakeAvailable(rmlui)
 
-# ============================================================================
 # LÖVE Engine — shared library (built externally because it has 30+ internal
 # sub-targets that we don't want in our main build).
-# ============================================================================
 if(POLICY CMP0169)
     cmake_policy(SET CMP0169 OLD)
 endif()
@@ -127,9 +119,7 @@ set_target_properties(liblove PROPERTIES
 )
 add_dependencies(liblove love_external)
 
-# ============================================================================
 # Main executable — links against all shared libraries
-# ============================================================================
 add_executable(love_rmlui
     src/main.cpp
     src/love.cpp
@@ -178,13 +168,11 @@ if(APPLE)
     )
 endif()
 
-# ============================================================================
 # Asset handling
 #
 # Debug:   Symlink source assets into the build directory so that edits in
 #          the source tree directly trigger the FileWatcher for hot reload.
 # Release: Copy assets so the build directory is fully self-contained.
-# ============================================================================
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_custom_target(copy_assets ALL
         COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_BINARY_DIR}/assets
@@ -199,9 +187,7 @@ else()
 endif()
 add_dependencies(love_rmlui copy_assets)
 
-# ============================================================================
 # Debug symbols (dSYM) for the executable — only in Debug builds
-# ============================================================================
 if(APPLE AND CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_custom_command(TARGET love_rmlui POST_BUILD
         COMMAND dsymutil "$<TARGET_FILE:love_rmlui>" -o "$<TARGET_FILE:love_rmlui>.dSYM"

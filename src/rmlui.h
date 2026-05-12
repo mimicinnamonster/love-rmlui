@@ -97,10 +97,8 @@ void rmlui_render_frame(float dt);
 /// closed or a file change is detected (caller should check restart flag).
 void rmlui_standalone_loop();
 
-// ===========================================================================
 // Custom renderer — extends the GL3 backend to support runtime GLSL loading
 // via the  shader("file.glsl")  decorator in RCSS.
-// ===========================================================================
 class CustomRenderInterface : public RenderInterface_GL3 {
 public:
   ~CustomRenderInterface() override;
@@ -135,11 +133,9 @@ private:
   static const char *kVertSrc;
 };
 
-// ===========================================================================
 // Custom shader decorator — like RmlUi's built-in shader decorator but
 // forwards extra CSS properties (intensity, etc.) as shader uniforms.
 // Usage:  decorator: shader("path.glsl" <intensity>);
-// ===========================================================================
 
 class ParamShaderDecorator : public Rml::Decorator {
 public:

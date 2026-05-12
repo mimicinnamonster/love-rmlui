@@ -2,7 +2,6 @@
 
 #include <SDL3/SDL.h>
 
-// ---------------------------------------------------------------------------
 // Lazy window singleton.
 //
 // sdl_get_window() creates the window + both GL contexts on the first call,
@@ -12,7 +11,6 @@
 // Two contexts are needed because LOVE and RmlUi operate independently.
 // Contexts are shared (SDL_GL_SHARE_WITH_CURRENT_CONTEXT) so texture objects
 // created in one context are accessible from the other.
-// ---------------------------------------------------------------------------
 SDL_Window *sdl_get_window(const char *title, int width, int height,
                            Uint32 flags);
 
@@ -31,9 +29,7 @@ bool sdl_init();
 /// Destroy window and both GL contexts.
 void sdl_destroy_window();
 
-// ---------------------------------------------------------------------------
 // Internal state (visible to love + rmlui translation units).
-// ---------------------------------------------------------------------------
 extern SDL_Window *g_window;
 extern SDL_GLContext g_love_gl_context;
 extern SDL_GLContext g_rmlui_gl_context;

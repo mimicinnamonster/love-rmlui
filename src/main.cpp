@@ -72,7 +72,7 @@ int main(int argc, char **argv) {
     if (!restart)
       break;
 
-    // ── Hot restart — full Lua state reset (no window flicker) ──
+    // Hot restart — full Lua state reset (no window flicker)
     love_detach_window();
 
     // Close RmlUi documents and clean up renderer so Init() creates fresh ones.

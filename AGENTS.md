@@ -2,3 +2,4 @@
 - This project uses Love ONLY as a library
 - This project is EXCLUSIVELY cpp and lua
 - This project MUST use opengl3 and sdl3
+- Do not make banner style comments, use only texts
