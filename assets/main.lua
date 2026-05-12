@@ -4,6 +4,7 @@ require "rmlui"
 function love:load()
   rmlui:WithLove()
   require "love2d-community.main"
+  love.setDeprecationOutput(false)
 end
 
 local ui = rmlui:LoadDocument("assets/ui/index.rml")

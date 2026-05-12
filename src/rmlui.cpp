@@ -24,7 +24,7 @@
 #define GL_SILENCE_DEPRECATION
 #include <OpenGL/gl3.h>
 
-// ── Per-element shader uniforms ──────────────────────────────────────────
+// Per-element shader uniforms
 // Frame uniforms: set from Lua via element:set_shader_uniform(),
 // keyed by Element pointer, forwarded to the shader every frame.
 static std::unordered_map<Rml::Element*, Rml::Dictionary> g_frame_uniforms;
@@ -40,11 +40,9 @@ static Rml::Dictionary g_current_instance_uniforms;
 // Cleaned up in ReleaseElementData when the decorator is destroyed.
 static std::unordered_map<Rml::Element*, float> g_hover_start_times;
 
-// ---------------------------------------------------------------------------
 // Simple passthrough vertex shader for drawing the background texture into
 // RmlUi's layer 0.  We cannot use RmlUi's internal shaders because they are
 // private to the GL3 backend.
-// ---------------------------------------------------------------------------
 static const char* bg_vert_src = R"(
 #version 330
 in vec2 inPosition;
@@ -96,15 +94,42 @@ static int l_rmlui_with_love(lua_State *L) {
         if (gfx)
           gfx->flushBatchedDraws();
 
-        // Pass the actual frame delta to RmlUi instead of hardcoded 0.016f.
-        // The Lua event loop closure stores love.timer.step() result before
-        // calling love.graphics.present().
         lua_getglobal(L_, "_love_frame_dt");
         float dt = (float)lua_tonumber(L_, -1);
         lua_pop(L_, 1);
         if (dt <= 0.0f) dt = 0.016f;
 
         rmlui_render_frame(dt);
+
+        // HACK: GL state re-sync after shared-context switch
+        //
+        // macOS SDL_GL_MakeCurrent does not fully restore GL state when
+        // switching between shared contexts (LOVE ↔ RmlUi). LOVE's lazy
+        // state tracking (Shader::current, OpenGL VAO/VBO shadowing,
+        // vertex-attrib-pointer state) silently stays out of sync with
+        // the actual GL hardware, causing everything from gray textures
+        // to completely black frames.
+        //
+        // This forces LOVE to reissue all GL state by queueing a single
+        // invisible 1×1 batched draw. flushBatchedDraws (called inside
+        // Graphics::present) will then re-bind the shader program, VAO,
+        // VBOs, vertex attribute pointers, and issue a real glDrawArrays.
+        //
+        // To fix this properly, either:
+        //   a) Use a single GL context (no switching) and save/restore
+        //      LOVE's state around RmlUi rendering, or
+        //   b) Contribute a fix to LOVE's opengl/Graphics.cpp to re-bind
+        //      the VAO after each GL context switch (the root cause).
+        //
+        // WARNING: If you're debugging rendering corruption after adding
+        // a new shared-context user, this is where to look first.
+        if (gfx) {
+          gfx->push(love::graphics::Graphics::STACK_ALL);
+          gfx->reset();
+          gfx->setColor(love::Colorf(0, 0, 0, 0));
+          gfx->rectangle(love::graphics::Graphics::DRAW_FILL, 0, 0, 1, 1);
+          gfx->pop();
+        }
 
         lua_getglobal(L_, "love");
         lua_getfield(L_, -1, "graphics");
