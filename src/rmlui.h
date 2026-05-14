@@ -13,6 +13,8 @@ extern "C" {
 #include <unordered_map>
 #include <vector>
 
+class ParamShaderDecoratorInstancer;
+
 class RmlUi : public Rml::SystemInterface {
 public:
   static RmlUi &Get() {
@@ -32,9 +34,9 @@ public:
   // Destroys the context and renderer.
   void Shutdown();
 
-  // Lightweight cleanup for in-process restart.  Removes the context and
-  // renderer but does NOT call Rml::Shutdown() so decorator instancer
-  // registrations survive across cycles.
+  // Full cleanup for in-process restart.  Calls Rml::Shutdown() to properly
+  // reset all RmlUi state including the Lua plugin (g_L = nullptr), then the
+  // next Init() call re-initialises everything fresh.
   void PrepareForRestart();
 
   // SystemInterface overrides
@@ -73,6 +75,11 @@ private:
   unsigned bg_vbo = 0;
 
   bool shutdown_done_ = false;
+
+  // Custom shader decorator instancer, created fresh on each Init() cycle
+  // so its internal PropertyDefinition parser pointers stay in sync with
+  // the StyleSheetSpecification (re-created by Rml::Initialise()).
+  ParamShaderDecoratorInstancer* param_shader_instancer_ = nullptr;
 
 public:
   // Expose the context for standalone rendering (no LOVE).

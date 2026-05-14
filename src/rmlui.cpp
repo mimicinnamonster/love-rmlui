@@ -302,31 +302,41 @@ void RmlUi::Init(int width, int height, lua_State *L) {
     rmlgl3_initialized_ = true;
   }
 
+  // On hot restart, Rml::Shutdown() nulled the render and system interface
+  // pointers. Re-register them before calling Rml::Initialise() so it does
+  // not create defaults and so that the Lua plugin can use them.
   if (!renderer) {
     renderer = new CustomRenderInterface();
-    Rml::SetRenderInterface(renderer);
-    Rml::SetSystemInterface(this);
   }
+  Rml::SetRenderInterface(renderer);
+  Rml::SetSystemInterface(this);
 
-  // Only call Rml::Initialise() once — it asserts on re-entry.
-  static bool rml_initialised = false;
-  if (!rml_initialised) {
-    rml_initialised = true;
-    Rml::Initialise();
-  }
+  // Rml::Initialise() is safe to call on each hot-restart cycle because
+  // PrepareForRestart() calls Rml::Shutdown(), which resets the internal
+  // 'initialised' flag back to false.  Rml::Initialise() only asserts if
+  // already initialised and Shutdown was not called.
+  Rml::Initialise();
 
   // Replace the built-in "shader" decorator with ours that supports
   // extra CSS properties (intensity, etc.) forwarded as GLSL uniforms.
   // CSS usage:  decorator: shader("path.glsl" <intensity>);
-  static ParamShaderDecoratorInstancer param_shader_instancer;
+  // Factory::Shutdown() clears all instancers in the map, so we must
+  // re-register on every cycle.  We cannot use a function-local static
+  // because RegisterProperty() called in the constructor stores raw
+  // pointers to PropertyParser objects from StyleSheetSpecification,
+  // which are destroyed by Rml::Shutdown() and re-created on the next
+  // Rml::Initialise() — the old pointers would dangle.
+  // Instead, allocate a fresh instancer each cycle.
+  delete param_shader_instancer_;
+  param_shader_instancer_ = new ParamShaderDecoratorInstancer();
   Rml::Factory::RegisterDecoratorInstancer("shader",
-                                           &param_shader_instancer);
+                                           param_shader_instancer_);
 
   // Reuse existing context on hot-restart cycles, create on first boot.
   if (!context)
     context = Rml::CreateContext("main", Rml::Vector2i(width, height));
 
-  // Load a font for RmlUi
+  // Load a font for RmlUi.  Returns false if already loaded (harmless).
   if (!Rml::LoadFontFace("/System/Library/Fonts/Supplemental/Arial.ttf")) {
     std::cout << "Warning: Could not load Arial font" << std::endl;
   }
@@ -456,14 +466,33 @@ void RmlUi::Init(int width, int height, lua_State *L) {
 
 void RmlUi::PrepareForRestart() {
   shutdown_done_ = false;
-  // Close all existing documents in the context so the re-loaded
-  // main.lua creates fresh ones (no duplicates).
-  if (context) {
-    while (context->GetNumDocuments() > 0) {
-      auto *doc = context->GetDocument(0);
-      if (doc) doc->Close();
-    }
-  }
+
+  // Full RmlUi shutdown clears all contexts (detaching all event listeners,
+  // which destroys LuaEventListeners on the still-alive Lua state), notifies
+  // all plugins including the Lua plugin (LuaPlugin::OnShutdown() sets the
+  // internal g_L = nullptr), and resets the 'initialised' flag so that the
+  // next Rml::Initialise() call on Init() works fresh.
+  Rml::Shutdown();
+
+  // The context was destroyed by Rml::Shutdown().
+  context = nullptr;
+
+  // DON'T delete or null the renderer!  It holds GL resources (shader
+  // programs, VAOs, VBOs) that are tied to our persistent GL context.
+  // Rml::Shutdown() only clears the RenderManager (compiled geometry
+  // cache), not the renderer object itself.  We re-register it in Init().
+
+  // Delete the custom shader decorator instancer.  Factory::Shutdown()
+  // already cleared the decorator_instancers map (by calling
+  // Factory::Shutdown() inside Rml::Shutdown()), so the Factory no
+  // longer references this pointer.
+  delete param_shader_instancer_;
+  param_shader_instancer_ = nullptr;
+
+  // Clear per-element state accumulated during the previous cycle.
+  g_frame_uniforms.clear();
+  g_hover_start_times.clear();
+  g_current_instance_uniforms.clear();
 }
 
 void RmlUi::Shutdown() {
@@ -476,10 +505,19 @@ void RmlUi::Shutdown() {
   // though the contexts are shared.
   sdl_make_rmlui_context_current();
 
+  // If this is the final exit (after hot restart cycles), the context
+  // was re-created by Init().  Remove it before calling Rml::Shutdown().
+  // If PrepareForRestart()+Init() was never called this is the first and
+  // only context - also handled.
   if (context) {
     Rml::RemoveContext(context->GetName());
     context = nullptr;
   }
+  // Rml::Shutdown() notifies all plugins (including LuaPlugin, which sets
+  // g_L = nullptr), resets the 'initialised' flag, and frees CoreData.
+  // This may be the second call during the process lifetime (the first
+  // was in PrepareForRestart()) but there was a matching Rml::Initialise()
+  // call in Init() in between, so it is safe.
   Rml::Shutdown();
   if (renderer) {
     delete renderer;

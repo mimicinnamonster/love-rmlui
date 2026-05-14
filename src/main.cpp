@@ -75,9 +75,10 @@ int main(int argc, char **argv) {
     // Hot restart — full Lua state reset (no window flicker)
     love_detach_window();
 
-    // Close RmlUi documents and clean up renderer so Init() creates fresh ones.
-    // Do NOT call RmlUi::Shutdown() — that would destroy the RmlUi engine
-    // and its factory registrations.
+    // Full RmlUi teardown via PrepareForRestart().  This calls Rml::Shutdown()
+    // internally to properly clean up the Lua plugin (g_L = nullptr), clear
+    // all contexts, and reset the 'initialised' flag.  rmlui_init() below
+    // will call RmlUi::Init() which runs Rml::Initialise() fresh.
     RmlUi::Get().PrepareForRestart();
 
     lua_close(L);
@@ -94,8 +95,10 @@ int main(int argc, char **argv) {
     std::cout << "Restarting for hot reload..." << std::endl;
   }
 
-  // Full cleanup on app exit — must happen before lua_close so that
-  // RmlUi's Lua event listeners can detach from the still-alive state.
+  // Final app exit cleanup.  RmlUi::Shutdown() removes the current context
+  // and calls Rml::Shutdown() (the engine is currently initialised from the
+  // last restart cycle).  This happens before lua_close() so Lua event
+  // listeners can still access the Lua state during cleanup.
   RmlUi::Get().Shutdown();
   lua_close(L);
   sdl_destroy_window();
