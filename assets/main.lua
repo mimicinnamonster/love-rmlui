@@ -1,4 +1,4 @@
-require "assets.demo.main"
+require "demo.main"
 
 -- require "love"
 -- require "rmlui"
@@ -11,7 +11,7 @@ require "assets.demo.main"
 --   love.setDeprecationOutput(false)
 --   require "love2d-community.main"
 
---   local ui = rmlui:LoadDocument("assets/ui/index.rml")
+--   local ui = rmlui:LoadDocument("ui/index.rml")
 --   local btn = ui:GetElementById("hello-btn")
 
 --   if btn then

@@ -2,6 +2,9 @@
 #include "hotreload.h"
 #include "sdl.h"
 
+// Default asset root — overridden by CLI arg in main.cpp
+std::string g_asset_root = "./";
+
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/ElementDocument.h>
 #include <RmlUi/Core/Factory.h>
@@ -309,6 +312,7 @@ void RmlUi::Init(int width, int height, lua_State *L) {
   }
   Rml::SetRenderInterface(renderer);
   Rml::SetSystemInterface(this);
+  Rml::SetFileInterface(&assets_file_interface_);
 
   // Rml::Initialise() is safe to call on each hot-restart cycle because
   // PrepareForRestart() calls Rml::Shutdown(), which resets the internal
@@ -415,9 +419,13 @@ void RmlUi::Init(int width, int height, lua_State *L) {
   // Install proxy to auto-watch documents loaded via rmlui:LoadDocument.
   // This runs before user code, so the proxy is active when the user
   // calls rmlui:LoadDocument() at the top level of their main.lua.
+  // Push the asset root for file-watching path resolution.
+  lua_pushstring(L, g_asset_root.c_str());
+  lua_setglobal(L, "_asset_root");
 #ifndef NDEBUG
   luaL_loadstring(L, R"lua(
     do
+      local _asset_root = _asset_root
       local _ctx = rmlui
       local _rmlui_docs = {}
       local _proxy = setmetatable({}, {
@@ -425,7 +433,7 @@ void RmlUi::Init(int width, int height, lua_State *L) {
           if k == "LoadDocument" then
             return function(_, path)
               if _love_add_watch then
-                _love_add_watch(path)
+                _love_add_watch(_asset_root .. path)
               end
               local doc = _ctx:LoadDocument(path)
               if doc then
@@ -1139,6 +1147,40 @@ Rml::Input::KeyIdentifier love_key_to_rml(const std::string &key) {
 }
 
 // RmlUi render frame — context switching + rendering
+
+// AssetsFileInterface implementation
+
+Rml::FileHandle AssetsFileInterface::Open(const Rml::String &path) {
+  std::string full = Resolve(path);
+  FILE *fp = fopen(full.c_str(), "rb");
+  return (Rml::FileHandle)fp;
+}
+
+void AssetsFileInterface::Close(Rml::FileHandle file) {
+  if (file)
+    fclose((FILE *)file);
+}
+
+size_t AssetsFileInterface::Read(void *buffer, size_t size,
+                                  Rml::FileHandle file) {
+  return fread(buffer, 1, size, (FILE *)file);
+}
+
+bool AssetsFileInterface::Seek(Rml::FileHandle file, long offset,
+                                int origin) {
+  return fseek((FILE *)file, offset, origin) == 0;
+}
+
+size_t AssetsFileInterface::Tell(Rml::FileHandle file) {
+  return ftell((FILE *)file);
+}
+
+std::string AssetsFileInterface::Resolve(const Rml::String &path) const {
+  if (path.empty() || path[0] == '/')
+    return path;
+  return g_asset_root + path;
+}
+
 
 void rmlui_render_frame(float dt) {
   if (!g_window || !g_rmlui_gl_context)

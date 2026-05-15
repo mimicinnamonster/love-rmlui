@@ -15,6 +15,25 @@ extern "C" {
 
 class ParamShaderDecoratorInstancer;
 
+// Global asset root directory — all relative paths resolve under this.
+// Defaults to "./". Pass as CLI arg:  ./love_rmlui <path>
+// Normalised with trailing slash.
+extern std::string g_asset_root;
+
+// Custom FileInterface that assumes all paths are relative to g_asset_root.
+// Absolute paths (starting with /) are passed through unchanged.
+class AssetsFileInterface : public Rml::FileInterface {
+public:
+  Rml::FileHandle Open(const Rml::String &path) override;
+  void Close(Rml::FileHandle file) override;
+  size_t Read(void *buffer, size_t size, Rml::FileHandle file) override;
+  bool Seek(Rml::FileHandle file, long offset, int origin) override;
+  size_t Tell(Rml::FileHandle file) override;
+
+private:
+  std::string Resolve(const Rml::String &path) const;
+};
+
 class RmlUi : public Rml::SystemInterface {
 public:
   static RmlUi &Get() {
@@ -82,6 +101,9 @@ private:
   // so its internal PropertyDefinition parser pointers stay in sync with
   // the StyleSheetSpecification (re-created by Rml::Initialise()).
   ParamShaderDecoratorInstancer* param_shader_instancer_ = nullptr;
+
+  // Custom file interface that resolves relative paths under g_asset_root
+  AssetsFileInterface assets_file_interface_;
 };
 
 /// Register the "rmlui" module preloader (package.preload["rmlui"]).

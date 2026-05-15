@@ -29,7 +29,7 @@
       }
 
       button:hover {
-        decorator: shader("assets/ui/glass.glsl" 0.7);
+        decorator: shader("ui/glass.glsl" 0.7);
         color: rgb(255, 255, 255);
       }
 

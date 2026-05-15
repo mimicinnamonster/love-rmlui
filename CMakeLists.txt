@@ -195,6 +195,16 @@ if(APPLE AND CMAKE_BUILD_TYPE STREQUAL "Debug")
     )
 endif()
 
+# ── Run target ───────────────────────────────────────────
+# Build + run with the assets directory as the asset root.
+# Usage:  cmake --build build/debug --target run
+add_custom_target(run
+    COMMAND love_rmlui "./assets"
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    DEPENDS love_rmlui
+    USES_TERMINAL
+)
+
 # ── Distribution ─────────────────────────────────────────
 # cmake --install . --prefix <dir>  or  cmake --build . --target stage
 

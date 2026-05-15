@@ -1,6 +1,6 @@
 require "love"
 require "rmlui"
-require "assets.demo.vardump"
+require "demo.vardump"
 
 i = 1
 
@@ -25,7 +25,7 @@ function love.load()
   -- love.createhandlers()
   rmlui:WithLove()
   img = love.graphics.newImage("demo/map.jpg")
-  ui = rmlui:LoadDocument("assets/demo/index.rml")
+  ui = rmlui:LoadDocument("demo/index.rml")
   ui:Show() fps = ui:QuerySelector("#fps")
 end
 

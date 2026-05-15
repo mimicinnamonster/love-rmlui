@@ -171,7 +171,7 @@ static int l_love_run(lua_State *L) {
   lua_newtable(L);
   lua_pushstring(L, "love");
   lua_rawseti(L, -2, 0);
-  lua_pushstring(L, "./assets");
+  lua_pushstring(L, g_asset_root.c_str());
   lua_rawseti(L, -2, 1);
   // Force OpenGL-only via command-line args — Metal crashes with our shared-GL-context setup
   lua_pushstring(L, "--excluderenderers");
