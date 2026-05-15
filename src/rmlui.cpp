@@ -99,28 +99,10 @@ static int l_rmlui_with_love(lua_State *L) {
 
         rmlui_render_frame(dt);
 
-        // GL state re-sync after shared-context switch
-        //
-        // macOS SDL_GL_MakeCurrent does not fully restore GL state when
-        // switching between shared contexts (LOVE ↔ RmlUi). LOVE's lazy
-        // state tracking (Shader::current, OpenGL VAO/VBO shadowing,
-        // vertex-attrib-pointer state) silently stays out of sync with
-        // the actual GL hardware, causing everything from gray textures
-        // to completely black frames.
-        //
-        // This forces LOVE to reissue all GL state by queueing a single
-        // invisible 1×1 batched draw. flushBatchedDraws (called inside
-        // Graphics::present) will then re-bind the shader program, VAO,
-        // VBOs, vertex attribute pointers, and issue a real glDrawArrays.
-        //
-        // To fix this properly, either:
-        //   a) Use a single GL context (no switching) and save/restore
-        //      LOVE's state around RmlUi rendering, or
-        //   b) Contribute a fix to LOVE's opengl/Graphics.cpp to re-bind
-        //      the VAO after each GL context switch (the root cause).
-        //
-        // If you're debugging rendering corruption after adding
-        // a new shared-context user, this is where to look first.
+        // Fully re-sync LOVE's internal GL state tracking after RmlUi
+        // rendered on the same context.  The explicit restore in
+        // rmlui_render_frame handles the basics, but only LOVE's own
+        // push/reset/rectangle/pop can fix all internal state.
         if (gfx) {
           gfx->push(love::graphics::Graphics::STACK_ALL);
           gfx->reset();
@@ -175,6 +157,26 @@ static int luaopen_rmlui(lua_State *L) {
   });
   lua_setglobal(L, "_rmlui_element_id_at");
 
+  // Register _rmlui_resize (called when the window is resized).
+  // Always queries the actual SDL window size — during hot restart
+  // the Lua parameters (from LOVE's boot setMode default) may be stale.
+  lua_pushcfunction(L, (+[](lua_State *L_) -> int {
+    int arg_w = luaL_checkinteger(L_, 1);
+    int arg_h = luaL_checkinteger(L_, 2);
+    int w = 0;
+    int h = 0;
+    int pw = 0;
+    int ph = 0;
+    SDL_GetWindowSize(g_window, &w, &h);
+    SDL_GetWindowSizeInPixels(g_window, &pw, &ph);
+    fprintf(stderr, "[DBG] _rmlui_resize args=%dx%d sdl=%dx%d pixels=%dx%d\n",
+            arg_w, arg_h, w, h, pw, ph);
+    if (w > 0 && h > 0)
+      RmlUi::Get().OnWindowResized(w, h);
+    return 0;
+  }));
+  lua_setglobal(L, "_rmlui_resize");
+
   // Register _rmlui_create_love_window (called by setMode wrapper)
   lua_pushcfunction(L, [](lua_State *L_) -> int {
     int w = luaL_checkinteger(L_, 1);
@@ -200,9 +202,6 @@ static int luaopen_rmlui(lua_State *L) {
 
       sdl_make_rmlui_context_current();
       RmlUi::Get().Init(width, height, L);
-
-      // Configure the panel viewport (bottom-right overlay area).
-      RmlUi::Get().SetPanelViewport(width, height, 0, 0);
 
       // Register WithLove on the Context methods table so rmlui:WithLove()
       // works. This runs after RmlUi::Init() has set up the "Context" global
@@ -248,6 +247,7 @@ static int luaopen_rmlui(lua_State *L) {
                             print("LOVE graphics init error: " .. tostring(err3))
                             return false
                         end
+                        pcall(_rmlui_resize, w, h)
                         return true, w, h
                     end
                     require = _orig_require -- bring back og
@@ -291,7 +291,6 @@ static bool rmlgl3_initialized_ = false;
 
 void RmlUi::Init(int width, int height, lua_State *L) {
   shutdown_done_ = false;
-  screen_height = height;
 
   if (!rmlgl3_initialized_) {
     Rml::String init_message;
@@ -332,11 +331,19 @@ void RmlUi::Init(int width, int height, lua_State *L) {
   Rml::Factory::RegisterDecoratorInstancer("shader",
                                            param_shader_instancer_);
 
-  // Reuse existing context on hot-restart cycles, create on first boot.
+  {
+    int pw = width, ph = height;
+    SDL_GetWindowSizeInPixels(g_window, &pw, &ph);
+    fprintf(stderr, "[DBG] Init(%d, %d) pixels=%dx%d\n", width, height, pw, ph);
+  }
+
+  // Create context and viewport matching the initial window size.
   if (!context)
     context = Rml::CreateContext("main", Rml::Vector2i(width, height));
+  else
+    context->SetDimensions(Rml::Vector2i(width, height));
 
-  // Load a font for RmlUi.  Returns false if already loaded (harmless).
+  // Load a font for RmlUi.
   if (!Rml::LoadFontFace("/System/Library/Fonts/Supplemental/Arial.ttf")) {
     std::cout << "Warning: Could not load Arial font" << std::endl;
   }
@@ -554,14 +561,13 @@ void RmlUi::SetBackgroundTexture(unsigned int tex_id, int screen_w, int screen_h
   capture_height = screen_h;
 }
 
-void RmlUi::SetPanelViewport(int w, int h, int offset_x, int offset_y) {
-  if (renderer) {
-    int viewport_y = screen_height - offset_y - h;
-    renderer->SetViewport(w, h, offset_x, viewport_y);
-    if (context) {
-      context->SetDimensions(Rml::Vector2i(w, h));
-    }
+void RmlUi::OnWindowResized(int w, int h) {
+  if (context) {
+    context->SetDimensions(Rml::Vector2i(w, h));
+    context->Update();
   }
+  if (renderer)
+    renderer->SetViewport(w, h, 0, 0);
 }
 
 void RmlUi::UpdateMousePosition() {
@@ -583,8 +589,6 @@ void RmlUi::Update(float dt) {
 void RmlUi::Render() {
   if (context && renderer) {
     renderer->BeginFrame();
-    // Seed RmlUi's layer 0 with the captured LOVE water background
-    // so buttons with backdrop-filter: blur() can see it.
     renderBackground();
     context->Render();
     renderer->EndFrame();
@@ -1143,13 +1147,27 @@ void rmlui_render_frame(float dt) {
   try {
     glFlush();
 
-    // GPU-only framebuffer capture
+    // GPU-only framebuffer capture and update RmlUi context/viewport every frame.
+    {
+      static int last_w = 0, last_h = 0;
+      int cur_w = 0, cur_h = 0;
+      SDL_GetWindowSize(g_window, &cur_w, &cur_h);
+      if ((cur_w != last_w || cur_h != last_h) && cur_w > 0 && cur_h > 0) {
+        last_w = cur_w;
+        last_h = cur_h;
+        RmlUi::Get().OnWindowResized(cur_w, cur_h);
+      }
+    }
+
+    // GPU-only framebuffer capture — reallocate on resize
     {
       int w = 0, h = 0;
       SDL_GetWindowSize(g_window, &w, &h);
       if (w > 0 && h > 0) {
         static GLuint capture_tex = 0;
-        if (!capture_tex) {
+        static int tex_w = 0, tex_h = 0;
+        if (!capture_tex || w != tex_w || h != tex_h) {
+          if (capture_tex) glDeleteTextures(1, &capture_tex);
           glGenTextures(1, &capture_tex);
           glBindTexture(GL_TEXTURE_2D, capture_tex);
           glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
@@ -1158,7 +1176,7 @@ void rmlui_render_frame(float dt) {
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
           glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-          glBindTexture(GL_TEXTURE_2D, 0);
+          tex_w = w; tex_h = h;
         }
 
         glBindTexture(GL_TEXTURE_2D, capture_tex);
@@ -1170,8 +1188,35 @@ void rmlui_render_frame(float dt) {
       }
     }
 
-    // Switch to RmlUi's context
-    SDL_GL_MakeCurrent(g_window, g_rmlui_gl_context);
+    // Comprehensively save LOVE's GL state before RmlUi modifies it on
+    // the same context.  The GL3 renderer's BeginFrame/EndFrame only save
+    // and restore a subset (viewport, scissor, blend, stencil, enables).
+    // Everything else must be handled here to prevent LOVE from breaking.
+    GLint saved_vao = 0, saved_program = 0,
+          saved_array_buf = 0, saved_elem_buf = 0,
+          saved_active_tex = 0, saved_tex_2d = 0,
+          saved_read_fbo = 0, saved_draw_fbo = 0,
+          saved_depth_func = 0, saved_depth_mask = 0,
+          saved_pack_buf = 0, saved_unpack_buf = 0,
+          saved_uniform_buf = 0, saved_sampler = 0,
+          saved_poly_mode[2] = {0,0},
+          saved_sample_alpha = 0;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &saved_vao);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &saved_program);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &saved_array_buf);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &saved_elem_buf);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &saved_active_tex);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &saved_tex_2d);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &saved_read_fbo);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &saved_draw_fbo);
+    glGetIntegerv(GL_DEPTH_FUNC, &saved_depth_func);
+    glGetIntegerv(GL_DEPTH_WRITEMASK, &saved_depth_mask);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &saved_pack_buf);
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &saved_unpack_buf);
+    glGetIntegerv(GL_UNIFORM_BUFFER_BINDING, &saved_uniform_buf);
+    glGetIntegerv(GL_SAMPLER_BINDING, &saved_sampler);
+    glGetIntegerv(GL_POLYGON_MODE, saved_poly_mode);
+    glGetIntegerv(GL_SAMPLE_ALPHA_TO_COVERAGE, &saved_sample_alpha);
 
     RmlUi::Get().UpdateMousePosition();
     RmlUi::Get().Update(dt);
@@ -1179,7 +1224,28 @@ void rmlui_render_frame(float dt) {
 
     glFlush();
 
-    SDL_GL_MakeCurrent(g_window, g_love_gl_context);
+    // Restore LOVE's GL state after RmlUi's EndFrame restored its subset.
+    // Framebuffer bindings must be restored first so subsequent state
+    // changes affect the correct render target.
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)saved_read_fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)saved_draw_fbo);
+    glActiveTexture((GLenum)saved_active_tex);
+    glBindTexture(GL_TEXTURE_2D, (GLuint)saved_tex_2d);
+    glBindSampler(0, (GLuint)saved_sampler);
+    glBindVertexArray((GLuint)saved_vao);
+    glUseProgram((GLuint)saved_program);
+    glBindBuffer(GL_ARRAY_BUFFER, (GLuint)saved_array_buf);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, (GLuint)saved_elem_buf);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)saved_pack_buf);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, (GLuint)saved_unpack_buf);
+    glBindBuffer(GL_UNIFORM_BUFFER, (GLuint)saved_uniform_buf);
+    glDepthFunc((GLenum)saved_depth_func);
+    glDepthMask((GLboolean)saved_depth_mask);
+    glPolygonMode(GL_FRONT_AND_BACK, (GLenum)saved_poly_mode[0]);
+    if (saved_sample_alpha)
+      glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    else
+      glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
 
   } catch (const std::exception &e) {
     std::cerr << "Exception in rmlui_render_frame: " << e.what()
@@ -1201,17 +1267,28 @@ void rmlui_standalone_loop() {
       case SDL_EVENT_QUIT:
       case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         return;
+      case SDL_EVENT_WINDOW_RESIZED:
+        {
+          int new_w = event.window.data1;
+          int new_h = event.window.data2;
+          RmlUi::Get().OnWindowResized(new_w, new_h);
+        }
+        break;
       case SDL_EVENT_MOUSE_MOTION:
         if (ctx)
-          ctx->ProcessMouseMove(event.motion.x, event.motion.y, 0);
+          ctx->ProcessMouseMove((int)(event.motion.x + 0.5f), (int)(event.motion.y + 0.5f), 0);
         break;
       case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (ctx)
+        if (ctx) {
+          ctx->ProcessMouseMove((int)(event.button.x + 0.5f), (int)(event.button.y + 0.5f), 0);
           ctx->ProcessMouseButtonDown(event.button.button - 1, 0);
+        }
         break;
       case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (ctx)
+        if (ctx) {
+          ctx->ProcessMouseMove((int)(event.button.x + 0.5f), (int)(event.button.y + 0.5f), 0);
           ctx->ProcessMouseButtonUp(event.button.button - 1, 0);
+        }
         break;
       case SDL_EVENT_KEY_DOWN:
         if (event.key.key == SDLK_ESCAPE) return;

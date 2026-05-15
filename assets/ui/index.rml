@@ -31,7 +31,6 @@
       button:hover {
         decorator: shader("assets/ui/glass.glsl" 0.7);
         color: rgb(255, 255, 255);
-        border: 10px solid rgb(255, 255, 255);
       }
 
       button#hello-btn {
@@ -50,6 +49,7 @@
     </style>
 </head>
 <body id="body">
+    <div id="fps"></div>
     <button id="hello-btn">say hello (no passthrough)</button>
     <button id="pass-btn">pass through</button>
     <button id="glass-btn">glass button</button>

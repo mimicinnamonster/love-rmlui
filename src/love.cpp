@@ -295,8 +295,6 @@ static int l_love_run(lua_State *L) {
           rmlui:ProcessMouseButtonDown(b - 1, 0)
         end)
         if not ok then print("rmlui mousepressed error: " .. tostring(err)) end
-        -- StopPropagation fires on click (mouseup), not mousedown, so
-        -- check the element ID too for the red hello-btn.
         local eid = _rmlui_element_id_at(rx, ry)
         if rmlui_love.stopped or eid == "hello-btn" then
           return
@@ -329,7 +327,6 @@ static int l_love_run(lua_State *L) {
         local ry = math.floor(y + 0.5)
         local ok = pcall(function() rmlui:ProcessMouseMove(rx, ry, 0) end)
         if not ok then print("rmlui mousemoved error") end
-        -- Only the red hello-btn blocks mouse bleed-through.
         local eid = _rmlui_element_id_at(rx, ry)
         if eid == "hello-btn" then
           return
@@ -341,7 +338,6 @@ static int l_love_run(lua_State *L) {
 
       h.wheelmoved = function(x, y, px, py, dir)
         pcall(function() rmlui:ProcessMouseWheel(y, 0) end)
-        -- Only block scroll over the red hello-btn.
         local mx, my = love.mouse.getPosition()
         local eid = _rmlui_element_id_at(math.floor(mx + 0.5), math.floor(my + 0.5))
         if eid ~= "hello-btn" and _orig.wheelmoved then
@@ -366,6 +362,13 @@ static int l_love_run(lua_State *L) {
         end)
         if _orig.keyreleased then
           return _orig.keyreleased(b, s)
+        end
+      end
+
+      h.resize = function(w, h)
+        pcall(function() _rmlui_resize(w, h) end)
+        if _orig.resize then
+          return _orig.resize(w, h)
         end
       end
 
@@ -438,9 +441,11 @@ static int l_love_run(lua_State *L) {
   // Event loop (fixed 60 fps)
   std::cout << "LOVE: Entering event loop." << std::endl;
 
+  constexpr auto frame_duration = std::chrono::nanoseconds(16666667); // 1/60 ≈ 16.67ms
+  auto next_frame = std::chrono::steady_clock::now();
+
   while (true) {
-    // Sleep for fixed ~16.67 ms (60 fps)
-    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    next_frame += frame_duration;
 
     // Run the Lua event closure
     lua_pushvalue(L, -1);
@@ -480,6 +485,13 @@ static int l_love_run(lua_State *L) {
       break;
     }
     lua_pop(L, 1);
+
+    // Frame pacing: sleep until the next 60 Hz tick.
+    // Using sleep_until() instead of sleep_for(x - elapsed) to get
+    // automatic drift compensation: if a frame overruns, next_frame
+    // will already be in the past and the sleep is skipped, naturally
+    // resynchronizing on the following tick.
+    std::this_thread::sleep_until(next_frame);
   }
 
   lua_pop(L, 1);

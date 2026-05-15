@@ -25,7 +25,10 @@ public:
   void Init(int width, int height, lua_State *L);
   void Update(float dt);
   void Render();
-  void SetPanelViewport(int w, int h, int offset_x, int offset_y);
+  void OnWindowResized(int w, int h);
+
+  // Expose the context for standalone rendering (no LOVE).
+  Rml::Context* GetContext() const { return context; }
 
   // Pass captured background to seed RmlUi's layer 0 before UI renders.
   void SetBackgroundTexture(unsigned int tex_id, int screen_w, int screen_h);
@@ -60,7 +63,6 @@ private:
 
   Rml::Context *context = nullptr;
   RenderInterface_GL3 *renderer = nullptr;
-  int screen_height = 600;
 
   // Background capture texture (set each frame from LOVE's context)
   unsigned int background_tex = 0;
@@ -80,28 +82,15 @@ private:
   // so its internal PropertyDefinition parser pointers stay in sync with
   // the StyleSheetSpecification (re-created by Rml::Initialise()).
   ParamShaderDecoratorInstancer* param_shader_instancer_ = nullptr;
-
-public:
-  // Expose the context for standalone rendering (no LOVE).
-  Rml::Context* GetContext() const { return context; }
 };
 
 /// Register the "rmlui" module preloader (package.preload["rmlui"]).
 void rmlui_init(lua_State *L);
 
-/// Full-frame RmlUi overlay render:
-///   1. glFlush() — wait for LOVE GPU commands
-///   2. Capture LOVE framebuffer to seed RmlUi's layer 0 (for backdrop-filter)
-///   3. SDL_GL_MakeCurrent → RmlUi context
-///   4. RmlUi::Update() + RmlUi::Render()
-///   5. glFlush() — wait for RmlUi GPU commands
-///   6. SDL_GL_MakeCurrent → LOVE context
+/// Renders the RmlUi overlay on LOVE's GL context every frame.
 void rmlui_render_frame(float dt);
 
-/// Run a standalone RmlUi event loop (no LOVE).  Renders RmlUi directly on
-/// its own GL context, handles SDL events (mouse, keyboard, window close),
-/// and polls the file watcher for hot-restart.  Returns when the window is
-/// closed or a file change is detected (caller should check restart flag).
+/// Run a standalone RmlUi event loop (no LOVE).
 void rmlui_standalone_loop();
 
 // Custom renderer — extends the GL3 backend to support runtime GLSL loading
